@@ -7,7 +7,8 @@ Usage:
   prepare_release.sh [options]
 
 Prepares a release entirely from local repository state. The command validates
-the worktree, runs make ci, creates the changelog commit and annotated tag, and
+the worktree, prepares artifacts and CHANGELOG.md, runs the final CI gate,
+creates the changelog commit and annotated tag, and
 writes the release manifest and notes under .git/mprlab-release.
 
 It never fetches, pushes, calls GitHub, publishes an image/store build, updates
@@ -179,7 +180,27 @@ print(effective_scheme)
 
 preflight_json="$(mktemp)"
 notes_file="$(mktemp)"
+prepared_changelog=""
+release_lock=""
 cleanup() {
+  local result=$?
+  if [[ -n "${prepared_changelog}" ]]; then
+    if [[ "$(git rev-parse HEAD)" == "${source_commit}" &&
+          "$(git branch --show-current)" == "${default_branch}" &&
+          "$(git rev-parse --verify :CHANGELOG.md 2>/dev/null)" == "${prepared_changelog}" ]] &&
+       git diff --quiet -- CHANGELOG.md; then
+      git restore --source="${source_commit}" --staged --worktree -- CHANGELOG.md
+    else
+      echo "Release preparation stopped; inspect the changed changelog or checkout before retrying." >&2
+    fi
+  fi
+  if [[ -n "${release_lock}" ]]; then
+    if [[ -d "${release_lock}/previous" && "${result}" != 0 ]]; then
+      rm -rf "${artifact_dir}"
+      mv "${release_lock}/previous" "${artifact_dir}"
+    fi
+    rm -rf "${release_lock}"
+  fi
   rm -f "${preflight_json}" "${notes_file}"
 }
 trap cleanup EXIT
@@ -195,6 +216,15 @@ run_local_preflight() {
   fi
   cat "${preflight_json}"
 }
+
+if [[ "${dry_run}" != "true" ]]; then
+  artifact_dir="$(git rev-parse --path-format=absolute --git-path mprlab-release)"
+  if ! mkdir "${artifact_dir}.prepare"; then
+    echo "error: inspect active or interrupted release preparation at ${artifact_dir}.prepare" >&2
+    exit 1
+  fi
+  release_lock="${artifact_dir}.prepare"
+fi
 
 echo "==> [release] Checking local release state"
 run_local_preflight
@@ -215,25 +245,20 @@ if [[ "${dry_run}" == "true" ]]; then
   exit 0
 fi
 
-echo "==> [release] Running make ci"
-timeout -k "${ci_timeout}s" -s SIGKILL "${ci_timeout}s" make ci
+require_available_tag() {
+  git check-ref-format "refs/tags/${next_version}" &&
+    ! git show-ref --verify --quiet "refs/tags/${next_version}" ||
+    { echo "error: invalid or existing release tag: ${next_version}" >&2; exit 1; }
+}
 
-echo "==> [release] Rechecking local state after CI"
-run_local_preflight
-[[ "$(git rev-parse HEAD)" == "${source_commit}" ]] || { echo "error: HEAD changed while make ci was running" >&2; exit 1; }
-selection="$(select_release "${preflight_json}")"
-next_version="$(sed -n '1p' <<<"${selection}")"
-boundary_tag="$(sed -n '2p' <<<"${selection}")"
-effective_scheme="$(sed -n '3p' <<<"${selection}")"
-
+require_available_tag
+if [[ -d "${artifact_dir}" ]]; then
+  mv "${artifact_dir}" "${release_lock}/previous"
+fi
 "${helper}" initialize-release-artifact \
   --version "${next_version}" \
   --source-commit "${source_commit}" \
   --release-timestamp "${release_timestamp}"
-artifact_dir="$(git rev-parse --git-path mprlab-release)"
-if [[ "${artifact_dir}" != /* ]]; then
-  artifact_dir="${repo_root}/${artifact_dir}"
-fi
 
 if [[ -n "${artifact_targets}" ]]; then
   read -r -a artifact_target_list <<<"${artifact_targets}"
@@ -257,6 +282,7 @@ fi
 "${helper}" insert-changelog --notes-file "${notes_file}"
 
 git add CHANGELOG.md
+prepared_changelog="$(git rev-parse :CHANGELOG.md)"
 if git diff --cached --quiet -- CHANGELOG.md; then
   echo "error: CHANGELOG.md has no staged release changes" >&2
   exit 1
@@ -268,7 +294,32 @@ if [[ "${staged_files}" != "CHANGELOG.md" ]]; then
   exit 1
 fi
 
+prepared_tree="$(git write-tree)"
+prepared_artifacts="$("${helper}" fingerprint-release-staging)"
+
+check_prepared_checkout() {
+  if [[ "$(git branch --show-current)" != "${default_branch}" ||
+        "$(git rev-parse HEAD)" != "${source_commit}" ||
+        "$(git write-tree)" != "${prepared_tree}" ||
+        -n "$(git ls-files --others --exclude-standard)" ]] || ! git diff --quiet; then
+    echo "error: release checkout differs from the prepared source and staged changelog" >&2
+    exit 1
+  fi
+  require_available_tag
+}
+
+check_prepared_checkout
+echo "==> [release] Running final CI on the prepared release"
+RELEASE_ARTIFACT_DIR="${artifact_dir}" timeout -k "${ci_timeout}s" -s SIGKILL "${ci_timeout}s" make ci
+check_prepared_checkout
+current_artifacts="$("${helper}" fingerprint-release-staging)"
+if [[ "${current_artifacts}" != "${prepared_artifacts}" ]]; then
+  echo "error: prepared release artifacts changed during the final CI gate" >&2
+  exit 1
+fi
+
 git commit -m "Release ${next_version}"
+prepared_changelog=""
 release_commit="$(git rev-parse HEAD)"
 git tag -a "${next_version}" -m "Release ${next_version}" "${release_commit}"
 "${helper}" write-release-artifact \

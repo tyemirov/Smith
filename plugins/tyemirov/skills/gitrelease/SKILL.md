@@ -53,8 +53,8 @@ Apply the shared architect checkpoints and record actual independent review evid
 
 The scripts in `scripts/` are the canonical implementation:
 
-- `prepare_release.sh` performs local preflight, runs `make ci`, invokes the
-  repository's `RELEASE_ARTIFACT_TARGETS`, creates the changelog commit and local
+- `prepare_release.sh` performs local preflight, builds the repository's
+  `RELEASE_ARTIFACT_TARGETS`, stages the changelog, runs final `make ci`, creates the changelog commit and local
   annotated tag, and writes `.git/mprlab-release/manifest.json`.
 - `publish_release.sh` pushes the prepared branch and tag, creates or updates the
   GitHub Release, uploads prepared release assets, and verifies remote state.
@@ -80,14 +80,16 @@ output, or container archives.
 
 ## Release
 
-Run `make release` only when the user asks to prepare a release.
+Run `make release` only when the user asks to prepare a release. Inspect the selected release target's actual order first.
+Complete artifact preparation, notes, changelog updates, and other independent work before selected full CI. Leave CI-dependent delivery until the gate passes.
+The bundled helper exposes the prepared payloads to CI through `RELEASE_ARTIFACT_DIR`. After CI passes, it checks that the checkout and prepared payloads still match the inputs to the gate.
 
 1. Require the local default branch and a clean worktree.
 2. Resolve versioning from local refs only. Do not fetch, query GitHub, or inspect a
    registry/store during release.
-3. Run the repository's canonical local gate, normally `make ci`.
-4. Build every declared local artifact through `RELEASE_ARTIFACT_TARGETS`.
-5. Generate deterministic notes from local Git history and update `CHANGELOG.md`.
+3. Build every declared local artifact through `RELEASE_ARTIFACT_TARGETS`.
+4. Generate deterministic notes from local Git history and update `CHANGELOG.md`.
+5. Complete the selected final CI gate for the prepared state. Reuse an equivalent passing result when the repository accepts it.
 6. Create a local changelog-only release commit and annotated tag.
 7. Finalize the release manifest with hashes for every payload.
 8. Stop. Do not push refs, create a GitHub Release, log in to a registry, upload a
@@ -148,7 +150,7 @@ established scheme:
 ## Guardrails
 
 - Never release from a non-default branch or dirty worktree.
-- Never skip the repository CI gate.
+- When the user excludes full CI, finish the authorized CI-free work and report any pending release. The bundled preparation helper requires a fresh CI run and cannot consume earlier CI evidence. An equivalent passing result satisfies gates that accept it.
 - Never permit remote-write commands in release.
 - Never permit build commands in publish.
 - Never permit build or publication commands in deploy.

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 import json
 import re
@@ -14,8 +14,10 @@ HOSTS = {"openai": "codex", "claude": "claude", "opencode": "opencode",
          "antigravity": "antigravity", "muse": "agent_read"}
 ROLES = frozenset({"explorer", "worker", "researcher", "architect"})
 EFFORTS = frozenset({"inherit", "none", "low", "medium", "high", "xhigh", "max", "ultra"})
-CHECKPOINTS = frozenset({"before_plan", "repeated_error", "before_done"})
+CHECKPOINTS = frozenset({"before_implementation", "repeated_error", "before_done"})
 EXECUTIONS = frozenset({"primary_agent", "primary_agent_with_scripts", "conditional_subagent"})
+# Hosts that use their own subagents. Each role names a built-in subagent that matches its access.
+BUILTIN_AGENTS = {"claude": {"read": frozenset({"Explore", "Plan"}), "write": frozenset({"general-purpose"})}}
 
 
 class UniqueLoader(yaml.SafeLoader):
@@ -55,9 +57,9 @@ class Host:
     id: str
     adapter: str
     instructions_file: str | None
-    agents_dir: str
-    controller: Binding
+    agents_dir: str | None
     roles: dict[str, Binding]
+    builtin_agents: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -65,6 +67,7 @@ class Governance:
     id: str
     source: Path
     instructions: tuple[str, ...]
+    primary_instructions: tuple[str, ...]
     checkpoints: dict[str, str]
     roles: dict[str, Role]
     hosts: dict[str, Host]
@@ -121,7 +124,7 @@ def load(path: Path) -> Governance | Workflow:
             return load_workflow(path, data)
         if kind != "governance":
             raise ValueError("runtime requires kind: governance or kind: workflow")
-        mapping(data, {"kind", "id", "instructions", "checkpoints", "roles", "hosts"}, {"maintenance"})
+        mapping(data, {"kind", "id", "instructions", "primary_instructions", "checkpoints", "roles", "hosts"}, {"maintenance"})
         maintenance = None
         if "maintenance" in data:
             try:
@@ -135,6 +138,7 @@ def load(path: Path) -> Governance | Workflow:
         if not re.fullmatch(r"[a-z][a-z0-9-]*", identifier):
             raise ValueError("invalid governance identifier")
         instructions = strings(data["instructions"])
+        primary_instructions = strings(data["primary_instructions"])
         checkpoints = {key: string(value) for key, value in mapping(data["checkpoints"], CHECKPOINTS).items()}
         roles: dict[str, Role] = {}
         names: set[str] = set()
@@ -150,7 +154,18 @@ def load(path: Path) -> Governance | Workflow:
             roles[key] = Role(key, name, string(role["description"]), access, strings(role["instructions"]))
         hosts: dict[str, Host] = {}
         for key, value in mapping(data["hosts"], set(HOSTS)).items():
-            host = mapping(value, {"adapter", "instructions_file", "agents_dir", "controller", "roles"})
+            if key in BUILTIN_AGENTS:
+                host = mapping(value, {"adapter", "roles"})
+                if host["adapter"] != HOSTS[key]:
+                    raise ValueError(f"invalid adapter for {key}")
+                agents = {role: string(name) for role, name in mapping(host["roles"], ROLES).items()}
+                for role, name in agents.items():
+                    allowed = BUILTIN_AGENTS[key][roles[role].access]
+                    if name not in allowed:
+                        raise ValueError(f"{key} role {role} requires a built-in subagent from {sorted(allowed)}")
+                hosts[key] = Host(key, host["adapter"], None, None, {}, agents)
+                continue
+            host = mapping(value, {"adapter", "instructions_file", "agents_dir", "roles"})
             if host["adapter"] != HOSTS[key]:
                 raise ValueError(f"invalid adapter for {key}")
             instructions_file = host["instructions_file"]
@@ -159,19 +174,13 @@ def load(path: Path) -> Governance | Workflow:
             if key != "muse" and instructions_file is None:
                 raise ValueError("native hosts require an instructions file")
             role_bindings = {role: binding(item) for role, item in mapping(host["roles"], ROLES).items()}
-            controller = binding(host["controller"])
-            if key != "openai" and controller != Binding("inherit", "inherit"):
-                raise ValueError("only Codex controller model settings have a native adapter")
             for item in role_bindings.values():
                 if key == "antigravity" and (item.model not in {"inherit", "flash", "pro"} or item.reasoning_effort != "inherit"):
                     raise ValueError("Antigravity requires its native model tiers and inherited effort")
-                if key == "claude" and (item.model not in {"inherit", "haiku", "sonnet", "opus"}
-                                        or item.reasoning_effort not in {"inherit", "low", "medium", "high", "xhigh", "max"}):
-                    raise ValueError("Claude requires a supported native model alias and effort")
                 if key == "opencode" and item.model != "inherit" and "/" not in item.model:
                     raise ValueError("OpenCode models require provider/model identifiers")
-            hosts[key] = Host(key, host["adapter"], instructions_file, relative_path(host["agents_dir"]), controller, role_bindings)
-        return Governance(identifier, path.resolve(), instructions, checkpoints, roles, hosts, maintenance)
+            hosts[key] = Host(key, host["adapter"], instructions_file, relative_path(host["agents_dir"]), role_bindings)
+        return Governance(identifier, path.resolve(), instructions, primary_instructions, checkpoints, roles, hosts, maintenance)
     except (OSError, ValueError, yaml.YAMLError, TypeError) as error:
         raise ValueError(f"Invalid runtime {path}: {error}") from error
 
@@ -216,7 +225,8 @@ def markdown(header: dict, body: str) -> str:
 
 
 def role_body(contract: Governance, role: Role) -> str:
-    instructions = [*contract.instructions]
+    instructions = [*contract.instructions,
+                    "Complete the assigned scope and return evidence to the primary agent. Send proposed additional assignments and review needs to the primary agent. The primary agent owns further delegation."]
     maintenance = maintenance_instruction(contract)
     if maintenance:
         instructions.append(maintenance)
@@ -233,6 +243,8 @@ def maintenance_instruction(contract: Governance) -> str | None:
 def render(contract: Governance, target: str) -> list[dict]:
     host_id = "openai" if target == "codex" else target
     host = contract.hosts[host_id]
+    if host_id in BUILTIN_AGENTS:
+        return []
     operations: list[dict] = []
     if host.adapter == "agent_read":
         catalog = {
@@ -243,7 +255,8 @@ def render(contract: Governance, target: str) -> list[dict]:
                             "reasoning_effort": host.roles[key].reasoning_effort,
                             "instructions": role_body(contract, role)}
                       for key, role in contract.roles.items()},
-            "instructions": list(contract.instructions), "checkpoints": contract.checkpoints,
+            "instructions": list(contract.instructions),
+            "primary_instructions": list(contract.primary_instructions), "checkpoints": contract.checkpoints,
         }
         if contract.maintenance:
             catalog["maintenance"] = str(contract.maintenance)
@@ -260,17 +273,7 @@ def render(contract: Governance, target: str) -> list[dict]:
                     fields["model"] = assigned.model
                 if assigned.reasoning_effort != "inherit":
                     fields["model_reasoning_effort"] = assigned.reasoning_effort
-                if role.access == "read":
-                    fields["sandbox_mode"] = "read-only"
                 content, suffix = tomli_w.dumps(fields), ".toml"
-            elif host.adapter == "claude":
-                fields = {"name": role.name, "description": role.description, "model": assigned.model}
-                if assigned.reasoning_effort != "inherit":
-                    fields["effort"] = assigned.reasoning_effort
-                if role.access == "read":
-                    fields["tools"] = "Read, Glob, Grep, Bash, WebFetch, WebSearch"
-                    fields["disallowedTools"] = "Write, Edit, NotebookEdit"
-                content, suffix = markdown(fields, body), ".md"
             elif host.adapter == "opencode":
                 fields = {"description": role.description, "mode": "subagent"}
                 if assigned.model != "inherit":
@@ -290,24 +293,16 @@ def render(contract: Governance, target: str) -> list[dict]:
             operations.append({"kind": "file", "path": f"{host.agents_dir}/{role.name}{suffix}", "content": content})
     if host.instructions_file:
         lines = ["## MPR Lab Agent Orchestration", "", f"Shared contract: `{contract.id}`.",
-                 f"Read `{contract.source}` before role selection."]
+                 f"Role definitions and host bindings: `{contract.source}`."]
         maintenance = maintenance_instruction(contract)
         if maintenance:
             lines.append(maintenance)
         lines.extend(["",
-                 *[f"- {item}" for item in contract.instructions], "",
+                 *[f"- {item}" for item in (*contract.instructions, *contract.primary_instructions)], "",
                  *[f"- {item}" for item in contract.checkpoints.values()], "",
-                 "| Role | Agent | Model | Effort |", "| --- | --- | --- | --- |"])
-        lines.extend(f"| {key} | {role.name} | {host.roles[key].model} | {host.roles[key].reasoning_effort} |"
+                 "| Role | Agent | Responsibility |", "| --- | --- | --- |"])
+        lines.extend(f"| {key} | {role.name} | {role.description} |"
                      for key, role in contract.roles.items())
         operations.append({"kind": "section", "path": host.instructions_file,
                            "marker": "MPRLAB-ORCHESTRATION", "content": "\n".join(lines) + "\n"})
-    if host.adapter == "codex":
-        values = {}
-        if host.controller.model != "inherit":
-            values["model"] = host.controller.model
-        if host.controller.reasoning_effort != "inherit":
-            values["model_reasoning_effort"] = host.controller.reasoning_effort
-        if values:
-            operations.append({"kind": "toml", "path": "config.toml", "values": values})
     return operations

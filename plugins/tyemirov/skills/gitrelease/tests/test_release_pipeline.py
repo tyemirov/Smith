@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import sys
 import subprocess
 import tarfile
 import tempfile
@@ -30,7 +31,9 @@ class ReleasePipelineTest(unittest.TestCase):
         self.command("git", "config", "user.email", "release-test@example.invalid", cwd=self.repo)
         (self.repo / "README.md").write_text("# Fixture\n", encoding="utf-8")
         (self.repo / "Makefile").write_text(
-            "ci:\n\t@true\n\n"
+            "ci:\n\t@echo 'error: fixture CI must be intercepted' >&2; exit 99\n\n"
+            'fixture-artifact:\n\t@mkdir -p "$$RELEASE_ARTIFACT_DIR/payloads"\n'
+            '\t@printf "prepared\\n" > "$$RELEASE_ARTIFACT_DIR/payloads/fixture.txt"\n\n'
             "go-module-artifact:\n"
             f"\t@{PREPARE_GO_MODULE}\n\n"
             "pages-artifact:\n"
@@ -45,6 +48,39 @@ class ReleasePipelineTest(unittest.TestCase):
         self.command("git", "push", "-u", "origin", "master", cwd=self.repo)
         self.command("git", "symbolic-ref", "HEAD", "refs/heads/master", cwd=self.remote, git_dir=True)
         self.command("git", "remote", "set-head", "origin", "-a", cwd=self.repo)
+        self.gate_log = self.root / "gate.jsonl"
+        self.shell_environment = self.root / "bash-env.sh"
+        self.gate_interceptor = self.root / "gate.py"
+        self.shell_environment.write_text(
+            'timeout() { "$TEST_PYTHON" "$TEST_GATE_INTERCEPTOR" "$@"; }\n',
+            encoding="utf-8",
+        )
+        self.gate_interceptor.write_text(
+            "import json, os, pathlib, subprocess, sys\n"
+            "def git(*args):\n"
+            "    return subprocess.check_output(['git', *args], text=True).strip()\n"
+            "assert sys.argv[-2:] == ['make', 'ci'], sys.argv\n"
+            "artifact = pathlib.Path(git('rev-parse', '--git-path', 'mprlab-release'))\n"
+            "staging = json.loads((artifact / 'staging.json').read_text())\n"
+            "assert git('rev-parse', 'HEAD') == staging['source_commit']\n"
+            "assert git('diff', '--cached', '--name-only') == 'CHANGELOG.md'\n"
+            "assert staging['version'] in git('show', ':CHANGELOG.md')\n"
+            "assert not git('tag', '--list', staging['version'])\n"
+            "assert not (artifact / 'manifest.json').exists()\n"
+            "payload = os.environ.get('TEST_REQUIRED_PAYLOAD')\n"
+            "if payload: assert (artifact / 'payloads' / payload).read_text() == 'prepared\\n'\n"
+            "with pathlib.Path(os.environ['TEST_GATE_LOG']).open('a') as log:\n"
+            "    log.write(json.dumps({'version': staging['version'], 'head': staging['source_commit']}) + '\\n')\n"
+            "mutation = os.environ.get('TEST_GATE_MUTATION')\n"
+            "if mutation in ('tracked', 'staged'):\n"
+            "    pathlib.Path('README.md').write_text('changed during gate\\n')\n"
+            "    if mutation == 'staged': subprocess.check_call(['git', 'add', 'README.md'])\n"
+            "if mutation == 'untracked': pathlib.Path('new.txt').write_text('new during gate\\n')\n"
+            "if mutation == 'payload': (artifact / 'payloads' / 'fixture.txt').write_text('changed during gate\\n')\n"
+            "if mutation == 'changelog': pathlib.Path('CHANGELOG.md').write_text('operator edit\\n')\n"
+            "sys.exit(int(os.environ.get('TEST_GATE_STATUS', '0')))\n",
+            encoding="utf-8",
+        )
 
     def tearDown(self) -> None:
         self.temporary_directory.cleanup()
@@ -58,6 +94,10 @@ class ReleasePipelineTest(unittest.TestCase):
         env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         actual_command = list(command)
+        if str(PREPARE) in actual_command:
+            env = {**os.environ, **(env or {}), "BASH_ENV": str(self.shell_environment),
+                   "TEST_PYTHON": sys.executable, "TEST_GATE_INTERCEPTOR": str(self.gate_interceptor),
+                   "TEST_GATE_LOG": str(self.gate_log)}
         if git_dir:
             actual_command = [actual_command[0], f"--git-dir={cwd}", *actual_command[1:]]
             cwd = self.root
@@ -70,6 +110,105 @@ class ReleasePipelineTest(unittest.TestCase):
             stderr=subprocess.PIPE,
             env=env,
         )
+
+    def prepare_fixture_artifact(self, **gate_environment: str) -> subprocess.CompletedProcess[str]:
+        env = {**os.environ, "RELEASE_HELPER": str(HELPER),
+               "RELEASE_ARTIFACT_TARGETS": "fixture-artifact", "TEST_REQUIRED_PAYLOAD": "fixture.txt",
+               **gate_environment}
+        return self.command(str(PREPARE), "--version", "v1.0.0", cwd=self.repo, env=env, check=False)
+
+    def assert_no_release(self, source_commit: str) -> None:
+        self.assertEqual(self.command("git", "rev-parse", "HEAD", cwd=self.repo).stdout.strip(), source_commit)
+        self.assertEqual(self.command("git", "tag", "--list", "v1.0.0", cwd=self.repo).stdout.strip(), "")
+        self.assertFalse((self.repo / ".git/mprlab-release/manifest.json").exists())
+
+    def test_dry_run_skips_preparation_and_gate(self) -> None:
+        source = self.command("git", "rev-parse", "HEAD", cwd=self.repo).stdout.strip()
+        env = {**os.environ, "RELEASE_HELPER": str(HELPER), "RELEASE_ARTIFACT_TARGETS": "fixture-artifact"}
+        result = self.command(str(PREPARE), "--version", "v1.0.0", "--dry-run", cwd=self.repo, env=env)
+        self.assertIn("release_dry_run=true", result.stdout)
+        self.assertFalse(self.gate_log.exists())
+        self.assertFalse((self.repo / ".git/mprlab-release").exists())
+        self.assertEqual(self.command("git", "status", "--porcelain", cwd=self.repo).stdout, "")
+        self.assert_no_release(source)
+
+    def test_artifact_failure_stops_before_changelog_and_gate(self) -> None:
+        source = self.command("git", "rev-parse", "HEAD", cwd=self.repo).stdout.strip()
+        env = {**os.environ, "RELEASE_HELPER": str(HELPER), "RELEASE_ARTIFACT_TARGETS": "missing-artifact-target"}
+        result = self.command(str(PREPARE), "--version", "v1.0.0", cwd=self.repo, env=env, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.gate_log.exists())
+        self.assertFalse((self.repo / "CHANGELOG.md").exists())
+        self.assert_no_release(source)
+
+    def test_gate_sees_prepared_payload_and_changelog_before_release_refs(self) -> None:
+        result = self.prepare_fixture_artifact()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len(self.gate_log.read_text().splitlines()), 1)
+        self.command(str(HELPER), "verify-release-artifact", cwd=self.repo)
+
+    def test_failed_gate_restores_new_changelog_and_allows_retry(self) -> None:
+        self.assert_failed_gate_retry(existing=False)
+
+    def test_failed_gate_restores_existing_changelog_and_allows_retry(self) -> None:
+        self.assert_failed_gate_retry(existing=True)
+
+    def assert_failed_gate_retry(self, *, existing: bool) -> None:
+        changelog = self.repo / "CHANGELOG.md"
+        original = "# Changelog\n\nPrevious history.\n"
+        if existing:
+            changelog.write_text(original, encoding="utf-8")
+            self.command("git", "add", "CHANGELOG.md", cwd=self.repo)
+            self.command("git", "commit", "-m", "Add prior changelog", cwd=self.repo)
+        source = self.command("git", "rev-parse", "HEAD", cwd=self.repo).stdout.strip()
+        rejected = self.prepare_fixture_artifact(TEST_GATE_STATUS="7")
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assert_no_release(source)
+        self.assertEqual(self.command("git", "status", "--porcelain", cwd=self.repo).stdout, "")
+        self.assertEqual(changelog.read_text() if changelog.exists() else None, original if existing else None)
+        result = self.prepare_fixture_artifact()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len(self.gate_log.read_text().splitlines()), 2)
+
+    def test_failed_later_release_preserves_previous_artifact(self) -> None:
+        prepared = self.prepare_fixture_artifact()
+        self.assertEqual(prepared.returncode, 0, prepared.stdout + prepared.stderr)
+        artifact_dir = self.repo / ".git/mprlab-release"
+        previous = {str(path.relative_to(artifact_dir)): path.read_bytes()
+                    for path in artifact_dir.rglob("*") if path.is_file()}
+        (self.repo / "README.md").write_text("# Updated fixture\n", encoding="utf-8")
+        self.command("git", "add", "README.md", cwd=self.repo)
+        self.command("git", "commit", "-m", "Update fixture", cwd=self.repo)
+        source = self.command("git", "rev-parse", "HEAD", cwd=self.repo).stdout.strip()
+        env = {**os.environ, "RELEASE_HELPER": str(HELPER), "RELEASE_ARTIFACT_TARGETS": "fixture-artifact",
+               "TEST_REQUIRED_PAYLOAD": "fixture.txt", "TEST_GATE_STATUS": "7"}
+        rejected = self.command(str(PREPARE), "--version", "v1.0.1", cwd=self.repo, env=env, check=False)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertEqual(self.command("git", "rev-parse", "HEAD", cwd=self.repo).stdout.strip(), source)
+        self.assertEqual(self.command("git", "tag", "--list", "v1.0.1", cwd=self.repo).stdout.strip(), "")
+        self.assertEqual(self.command("git", "status", "--porcelain", cwd=self.repo).stdout, "")
+        actual = {str(path.relative_to(artifact_dir)): path.read_bytes()
+                  for path in artifact_dir.rglob("*") if path.is_file()}
+        self.assertEqual(actual, previous)
+
+    def test_gate_mutations_are_rejected_before_release_refs(self) -> None:
+        for mutation in ("tracked", "staged", "untracked", "payload", "changelog"):
+            with self.subTest(mutation=mutation):
+                source = self.command("git", "rev-parse", "HEAD", cwd=self.repo).stdout.strip()
+                rejected = self.prepare_fixture_artifact(TEST_GATE_MUTATION=mutation)
+                self.assertNotEqual(rejected.returncode, 0, rejected.stdout + rejected.stderr)
+                self.assert_no_release(source)
+                if mutation in ("tracked", "staged"):
+                    self.assertEqual((self.repo / "README.md").read_text(), "changed during gate\n")
+                elif mutation == "untracked":
+                    self.assertEqual((self.repo / "new.txt").read_text(), "new during gate\n")
+                elif mutation == "changelog":
+                    self.assertEqual((self.repo / "CHANGELOG.md").read_text(), "operator edit\n")
+                # Remove only the changes created by this fixture before the next subcase.
+                self.command("git", "restore", "--staged", ".", cwd=self.repo)
+                self.command("git", "restore", ".", cwd=self.repo)
+                for filename in ("CHANGELOG.md", "new.txt"):
+                    (self.repo / filename).unlink(missing_ok=True)
 
     def test_prepare_is_local_and_finalizes_hashed_payload_inventory(self) -> None:
         env = os.environ.copy()
