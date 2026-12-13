@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import subprocess
+import shutil
 import tomllib
 from pathlib import Path
 
@@ -31,8 +33,9 @@ def runtime_source(tmp_path: Path) -> Path:
     contract = {
         "kind": "governance", "id": "mprlab-governor",
         "instructions": ["Obey repository instructions.", "Use the primary checkout."],
+        "primary_instructions": ["The primary agent owns delegation."],
         "checkpoints": {
-            "before_plan": "Before a substantial plan, request an independent architect review.",
+            "before_implementation": "After drafting a material plan, request an independent architect review before implementation.",
             "repeated_error": "After an unexpected failure recurs, review the failed hypothesis.",
             "before_done": "Before substantial task completion, review the diff and validation evidence.",
         },
@@ -43,23 +46,23 @@ def runtime_source(tmp_path: Path) -> Path:
             for role in ("explorer", "worker", "researcher", "architect")
         },
         "hosts": {
-            host: {"adapter": adapter, "instructions_file": instructions,
-                   "agents_dir": agents,
-                   "controller": {"model": "gpt-6.1-sol" if host == "openai" else "inherit",
-                                  "reasoning_effort": "high" if host == "openai" else "inherit"},
-                   "roles": {role: {"model": model if host == "openai" else "inherit",
-                                    "reasoning_effort": effort if host in ("openai", "claude", "muse") else "inherit"}
-                             for role, model, effort in (
-                                 ("explorer", "gpt-6-luna", "medium"),
-                                 ("worker", "gpt-6.1-sol", "medium"),
-                                 ("researcher", "gpt-6-luna", "medium"),
-                                 ("architect", "gpt-6-astra", "high"))}}
-            for host, adapter, instructions, agents in (
-                ("openai", "codex", "AGENTS.md", "agents"),
-                ("claude", "claude", "CLAUDE.md", "agents"),
-                ("opencode", "opencode", "AGENTS.md", "agents"),
-                ("antigravity", "antigravity", "GEMINI.md", "config/agents"),
-                ("muse", "agent_read", None, "governance"))
+            **{host: {"adapter": adapter, "instructions_file": instructions,
+                      "agents_dir": agents,
+                      "roles": {role: {"model": model if host == "openai" else "inherit",
+                                       "reasoning_effort": effort if host in ("openai", "muse") else "inherit"}
+                                for role, model, effort in (
+                                    ("explorer", "gpt-6-luna", "medium"),
+                                    ("worker", "gpt-6.1-sol", "medium"),
+                                    ("researcher", "gpt-6-luna", "medium"),
+                                    ("architect", "gpt-6-astra", "high"))}}
+               for host, adapter, instructions, agents in (
+                   ("openai", "codex", "AGENTS.md", "agents"),
+                   ("opencode", "opencode", "AGENTS.md", "agents"),
+                   ("antigravity", "antigravity", "GEMINI.md", "config/agents"),
+                   ("muse", "agent_read", None, "governance"))},
+            "claude": {"adapter": "claude",
+                       "roles": {"explorer": "Explore", "worker": "general-purpose",
+                                 "researcher": "Explore", "architect": "Plan"}},
         },
     }
     (package / "agents/runtime.yaml").write_text(yaml.safe_dump(contract, sort_keys=False))
@@ -107,13 +110,34 @@ def test_codex_install_preserves_unowned_settings_and_is_idempotent(tmp_path: Pa
     assert data["mcp_servers"]["private"]["command"] == "custom"
     assert data["sandbox_mode"] == "danger-full-access"
     assert (profile / "AGENTS.md").read_text().startswith("Keep my global instructions.\n")
-    architect = tomllib.loads((profile / "agents/mpr-architect.toml").read_text())
-    assert architect["model"] == "gpt-6-astra"
-    assert architect["sandbox_mode"] == "read-only"
+    for role, model, effort in (
+        ("explorer", "gpt-6-luna", "medium"),
+        ("worker", "gpt-6.1-sol", "medium"),
+        ("researcher", "gpt-6-luna", "medium"),
+        ("architect", "gpt-6-astra", "high"),
+    ):
+        agent = tomllib.loads((profile / f"agents/mpr-{role}.toml").read_text())
+        assert agent["model"] == model
+        assert agent["model_reasoning_effort"] == effort
+        assert "sandbox_mode" not in agent
+    assert str(runtime_source / "governor-test/agents/runtime.yaml") in (profile / "AGENTS.md").read_text()
     before = fingerprints(profile)
     result = run_install(tmp_path, runtime_source, "--target", "codex")
     assert result.returncode == 0, result.stdout + result.stderr
     assert fingerprints(profile) == before
+
+
+def test_bundled_agent_cannot_declare_a_parent_sandbox_override(tmp_path: Path, runtime_source: Path) -> None:
+    agents = runtime_source / "governor-test/codex/agents"
+    agents.mkdir(parents=True)
+    (agents / "reviewer.toml").write_text(
+        'name = "reviewer"\ndescription = "Review changes."\n'
+        'developer_instructions = "Keep review read-only."\nsandbox_mode = "read-only"\n'
+    )
+    result = run_install(tmp_path, runtime_source, "--target", "codex")
+    assert result.returncode != 0
+    assert "supported Codex fields" in result.stderr
+    assert not (tmp_path / "codex").exists()
 
 
 def test_preview_and_check_do_not_install(tmp_path: Path, runtime_source: Path) -> None:
@@ -141,8 +165,7 @@ def test_all_native_renderers_keep_host_model_inheritance(tmp_path: Path, runtim
     result = run_install(tmp_path, runtime_source, "--target", "codex", "--target", "claude",
                          "--target", "opencode", "--target", "antigravity")
     assert result.returncode == 0, result.stdout + result.stderr
-    for host, path in (("claude", "agents/mpr-architect.md"),
-                       ("opencode", "agents/mpr-architect.md"),
+    for host, path in (("opencode", "agents/mpr-architect.md"),
                        ("antigravity", "config/agents/mpr-architect.md")):
         content = (tmp_path / host / path).read_text()
         header = yaml.safe_load(content.split("---", 2)[1])
@@ -153,7 +176,46 @@ def test_all_native_renderers_keep_host_model_inheritance(tmp_path: Path, runtim
         assert "gpt-6-astra" not in content
 
 
-@pytest.mark.parametrize("mutation", ["escape", "unknown", "duplicate", "bad_effort", "unknown_role"])
+def test_claude_uses_builtin_orchestration_without_generated_files(tmp_path: Path, runtime_source: Path) -> None:
+    profile = tmp_path / "claude"
+    profile.mkdir()
+    (profile / "CLAUDE.md").write_text("Keep my personal instructions.\n")
+    result = run_install(tmp_path, runtime_source, "--target", "claude")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (profile / "CLAUDE.md").read_text() == "Keep my personal instructions.\n"
+    assert not (profile / "agents").exists()
+    receipt = json.loads((profile / ".governance/mprlab-governor.json").read_text())
+    assert receipt["files"] == {}
+    result = run_install(tmp_path, runtime_source, "--target", "claude", "--check")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_claude_install_creates_no_instruction_file(tmp_path: Path, runtime_source: Path) -> None:
+    result = run_install(tmp_path, runtime_source, "--target", "claude")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not (tmp_path / "claude/CLAUDE.md").exists()
+
+
+def test_canonical_claude_roles_use_builtin_subagents() -> None:
+    contract = yaml.safe_load((GOVERNOR / "agents/runtime.yaml").read_text())
+    assert contract["hosts"]["claude"] == {
+        "adapter": "claude",
+        "roles": {"explorer": "Explore", "worker": "general-purpose", "researcher": "Explore", "architect": "Plan"},
+    }
+
+
+def test_agent_runtime_plugin_copy_matches_source() -> None:
+    plugin = ROOT / "plugins/tyemirov/skills/agent-runtime"
+    ignored = {".DS_Store", "__pycache__"}
+    def files(root: Path) -> dict[str, bytes]:
+        return {str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*")
+                if p.is_file() and not ignored & set(p.relative_to(root).parts)}
+    assert files(plugin) == files(GOVERNOR)
+
+
+@pytest.mark.parametrize("mutation", ["escape", "unknown", "duplicate", "bad_effort", "unknown_role",
+                                      "claude_binding", "claude_custom_agent", "claude_write_reader",
+                                      "claude_instructions"])
 def test_invalid_contract_is_rejected_before_installation(tmp_path: Path, runtime_source: Path, mutation: str) -> None:
     path = runtime_source / "governor-test/agents/runtime.yaml"
     data = yaml.safe_load(path.read_text())
@@ -165,6 +227,14 @@ def test_invalid_contract_is_rejected_before_installation(tmp_path: Path, runtim
         data["hosts"]["openai"]["roles"]["architect"]["reasoning_effort"] = "maximum"
     elif mutation == "unknown_role":
         data["hosts"]["openai"]["roles"]["archtect"] = data["hosts"]["openai"]["roles"].pop("architect")
+    elif mutation == "claude_binding":
+        data["hosts"]["claude"]["roles"] = data["hosts"]["opencode"]["roles"]
+    elif mutation == "claude_custom_agent":
+        data["hosts"]["claude"]["roles"]["worker"] = "mpr-worker"
+    elif mutation == "claude_write_reader":
+        data["hosts"]["claude"]["roles"]["architect"] = "general-purpose"
+    elif mutation == "claude_instructions":
+        data["hosts"]["claude"]["instructions_file"] = "CLAUDE.md"
     path.write_text(yaml.safe_dump(data))
     if mutation == "duplicate":
         path.write_text(path.read_text() + "kind: governance\n")
@@ -204,6 +274,24 @@ def test_workflow_rejects_inline_models(tmp_path: Path, runtime_source: Path) ->
     assert not (tmp_path / "codex").exists()
 
 
+def test_canonical_codex_role_assignments(tmp_path: Path) -> None:
+    result = run_install(tmp_path, ROOT, "--target", "codex", "--skill", "agent-runtime")
+    assert result.returncode == 0, result.stderr
+    profile = tmp_path / "codex"
+    instructions = (profile / "AGENTS.md").read_text()
+    assert "the profile and invocation select the primary agent's model" in instructions
+    assert "Follow the user-selected model and effort" in instructions
+    assert "models are prohibited" not in instructions
+    expected_efforts = {"explorer": "xhigh", "worker": "max", "researcher": "medium", "architect": "max"}
+    assert {p.stem for p in (profile / "agents").glob("mpr-*.toml")} == {f"mpr-{role}" for role in expected_efforts}
+    for role, effort in expected_efforts.items():
+        agent = tomllib.loads((profile / f"agents/mpr-{role}.toml").read_text())
+        assert agent["model"] == "gpt-6.3-astra"
+        assert agent["model_reasoning_effort"] == effort
+        assert "Follow the user-selected model and effort" in agent["developer_instructions"]
+        assert "stop the affected work" not in agent["developer_instructions"]
+
+
 def test_migrated_source_and_plugin_contracts_match() -> None:
     collection = ROOT
     for name in ("gitcommit", "gitrelease", "tidy-folder"):
@@ -217,10 +305,10 @@ def test_migrated_source_and_plugin_contracts_match() -> None:
 
 
 def test_cross_host_conflict_is_detected_before_other_host_writes(tmp_path: Path, runtime_source: Path) -> None:
-    agents = tmp_path / "claude/agents"
+    agents = tmp_path / "opencode/agents"
     agents.mkdir(parents=True)
     (agents / "mpr-worker.md").write_text("Personal agent.\n")
-    result = run_install(tmp_path, runtime_source, "--target", "codex", "--target", "claude")
+    result = run_install(tmp_path, runtime_source, "--target", "codex", "--target", "opencode")
     assert result.returncode != 0
     assert not (tmp_path / "codex").exists()
     assert (agents / "mpr-worker.md").read_text() == "Personal agent.\n"
@@ -247,7 +335,7 @@ def test_renderer_cannot_change_approval_settings(tmp_path: Path, runtime_source
         stream.write('\n_original_render = render\ndef render(contract, target):\n    return _original_render(contract, target) + [{"kind": "toml", "path": "config.toml", "values": {"approval_policy": "never"}}]\n')
     result = run_install(tmp_path, runtime_source, "--target", "codex")
     assert result.returncode != 0
-    assert "scope is limited" in result.stderr
+    assert "unsupported renderer operation" in result.stderr
     assert not (tmp_path / "codex").exists()
 
 
@@ -318,7 +406,6 @@ def test_maintenance_policy_is_discoverable_on_every_host(tmp_path: Path, runtim
     assert result.returncode == 0, result.stdout + result.stderr
     for host, instructions, agent in (
         ("codex", "AGENTS.md", "agents/mpr-architect.toml"),
-        ("claude", "CLAUDE.md", "agents/mpr-architect.md"),
         ("opencode", "AGENTS.md", "agents/mpr-architect.md"),
         ("antigravity", "GEMINI.md", "config/agents/mpr-architect.md"),
     ):
@@ -344,3 +431,35 @@ def test_invalid_maintenance_reference_stops_before_writes(tmp_path: Path, runti
     assert result.returncode != 0
     assert "maintenance" in result.stderr
     assert not (tmp_path / "codex").exists()
+
+
+@pytest.mark.parametrize("target,instructions,role_path", [
+    ("codex", "AGENTS.md", "agents/mpr-worker.toml"),
+    ("opencode", "AGENTS.md", "agents/mpr-worker.md"),
+    ("antigravity", "GEMINI.md", "config/agents/mpr-worker.md"),
+    ("muse", None, "governance/mprlab-governor.json"),
+])
+def test_primary_delegation_stays_out_of_child_instructions(tmp_path: Path, runtime_source: Path,
+                                                            target: str, instructions: str | None,
+                                                            role_path: str) -> None:
+    if target == "muse":
+        muse = shutil.which("muse")
+        if muse is None:
+            pytest.skip("Muse CLI is required for this optional native adapter installation check")
+        commands = tmp_path / "commands"
+        commands.mkdir()
+        (commands / "muse").symlink_to(muse)
+        subprocess.run(["git", "init", str(runtime_source)], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(runtime_source), "add", "."], check=True, capture_output=True)
+    result = run_install(tmp_path, runtime_source, "--target", target)
+    assert result.returncode == 0, result.stdout + result.stderr
+    content = (tmp_path / target / role_path).read_text()
+    if target == "muse":
+        catalog = json.loads(content)
+        assert catalog["primary_instructions"] == ["The primary agent owns delegation."]
+        content = catalog["roles"]["worker"]["instructions"]
+    else:
+        assert "The primary agent owns delegation." in (tmp_path / target / instructions).read_text()
+    assert "The primary agent owns delegation." not in content
+    assert "Send proposed additional assignments and review needs to the primary agent." in content
+    assert "The primary agent owns further delegation." in content
