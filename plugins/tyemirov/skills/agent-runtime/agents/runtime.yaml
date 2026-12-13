@@ -3,18 +3,26 @@ id: mprlab-governor
 maintenance: references/lifecycle.md
 instructions:
   - Read the applicable repository instructions before work. Keep task authority with the primary agent.
-  - Use the host's native delegation tools. Use deterministic tools for file selection, schema checks, and retries with a known cause.
-  - Keep small tasks in the primary agent. Delegate bounded work when it gives useful evidence or reduces task time.
+  - Open task-required references in repository and skill instructions, then follow required references within those documents. Read the applicable contents into your own context before using them. Fetch missing chunks when output is truncated.
+  - Apply each reading condition. Resolve relative Markdown links from the containing document and reuse sections already read in this context. Report an unavailable required reference and continue work independent of it.
+  - Use deterministic tools for file selection, schema checks, and retries with a known cause.
   - Use the primary checkout. Create or use a separate Git worktree only when the user explicitly requests it in the current request.
-  - Keep one owner for each set of file edits. Give a worker a bounded scope and verify its changes before integration.
-  - Verify the assigned model and effort against the active host before delegation. Record the requested pair, agent identifier, and actual pair when available.
-  - An inherited assignment uses the host's current model. If an explicit assignment is unavailable, report it and obtain a supported assignment before that delegation.
-  - If native delegation is unavailable, record single-agent execution. Keep a required independent review pending until it can run or the user changes that requirement.
+  - For Codex, the profile and invocation select the primary agent's model and reasoning effort. Follow the user-selected model and effort when the host supports them.
+  - Use the configured role supported by the active host. Report a material assignment mismatch; record detailed model metadata for qualification or assignment diagnosis.
+  - The host owns concurrency limits, context handling, tools, and permissions. Read-only role instructions do not create a separate sandbox.
   - Apply the task skill's authorization and validation gates. Keep deployment and publication under the primary agent's authority.
+  - Use focused checks during work. Only the primary agent initiates selected full CI, once at the final checkpoint after all other authorized work and required inputs are complete. Reuse an equivalent passing result for unchanged inputs.
+  - An explicit user instruction to skip full CI applies to direct commands, wrappers, delegated tasks, and actions that automatically trigger full CI, including pushes and pull requests. Report the checks actually run.
+primary_instructions:
+  - Use the host's native delegation tools.
+  - The primary agent owns delegation. Keep small tasks in the primary agent and delegate bounded independent work when it materially improves evidence or completion time.
+  - Give each delegated task a goal, owned paths, applicable instruction paths, expected output, validation, and stop condition. Keep one editor for each file set and verify changes before integration.
+  - Apply whole-task review checkpoints in the primary agent. Resolve actionable findings before the selected final CI gate.
+  - When delegation is unavailable, perform optional work in the primary agent and report that execution method. Keep required independent review pending with its exact blocker.
 checkpoints:
-  before_plan: Before a large plan that spans components or changes a shared contract, spawn the architect to review the proposed approach and assumptions.
-  repeated_error: When the same unexpected error recurs after a proposed fix, spawn the architect to review the evidence and failure hypothesis before another fix.
-  before_done: Before calling a long task done, spawn the architect to review the final changes, validation evidence, and unresolved risks. Resolve its findings before completion.
+  before_implementation: For a material shared-contract change, security boundary, consequential data migration, or hard-to-reverse design decision, draft the plan and obtain independent architect review before implementation.
+  repeated_error: When an unexplained error recurs after a proposed fix, obtain an independent architect review of the evidence and failure hypothesis before another speculative fix. Use deterministic recovery when the cause is known.
+  before_done: After implementation and focused checks, obtain independent review of material shared-contract changes, security-boundary changes, consequential data migrations, and specific failure scenarios that available evidence cannot settle. Resolve actionable findings before the selected final CI gate, then report validation limits.
 roles:
   explorer:
     name: mpr-explorer
@@ -29,7 +37,7 @@ roles:
     access: write
     instructions:
       - Edit only the assigned scope in the primary checkout. Preserve unrelated changes.
-      - Run the relevant repository checks. Report changes, outcomes, and remaining failures.
+      - Run focused checks for the assignment. Return results and any remaining validation needs to the primary agent.
   researcher:
     name: mpr-researcher
     description: Find current primary documentation and answer a bounded question.
@@ -39,7 +47,7 @@ roles:
       - Keep this role read-only, including shell commands. Return findings to the primary agent.
   architect:
     name: mpr-architect
-    description: Review large plans, repeated errors, and long-task completion.
+    description: Review consequential plans, recurring failures, and completion risks.
     access: read
     instructions:
       - Review only the supplied plan, recurring failure, or completed work.
@@ -50,27 +58,22 @@ hosts:
     adapter: codex
     instructions_file: AGENTS.md
     agents_dir: agents
-    controller: {model: gpt-6.1-sol, reasoning_effort: high}
     roles:
-      explorer: {model: gpt-6-luna, reasoning_effort: medium}
-      worker: {model: gpt-6.1-sol, reasoning_effort: medium}
-      researcher: {model: gpt-6-luna, reasoning_effort: medium}
-      architect: {model: gpt-6-astra, reasoning_effort: high}
+      explorer: {model: gpt-6.3-astra, reasoning_effort: xhigh}
+      worker: {model: gpt-6.3-astra, reasoning_effort: max}
+      researcher: {model: gpt-6.3-astra, reasoning_effort: medium}
+      architect: {model: gpt-6.3-astra, reasoning_effort: max}
   claude:
     adapter: claude
-    instructions_file: CLAUDE.md
-    agents_dir: agents
-    controller: {model: inherit, reasoning_effort: inherit}
     roles:
-      explorer: {model: inherit, reasoning_effort: medium}
-      worker: {model: inherit, reasoning_effort: medium}
-      researcher: {model: inherit, reasoning_effort: medium}
-      architect: {model: inherit, reasoning_effort: high}
+      explorer: Explore
+      worker: general-purpose
+      researcher: Explore
+      architect: Plan
   opencode:
     adapter: opencode
     instructions_file: AGENTS.md
     agents_dir: agents
-    controller: {model: inherit, reasoning_effort: inherit}
     roles:
       explorer: {model: inherit, reasoning_effort: inherit}
       worker: {model: inherit, reasoning_effort: inherit}
@@ -80,7 +83,6 @@ hosts:
     adapter: antigravity
     instructions_file: GEMINI.md
     agents_dir: config/agents
-    controller: {model: inherit, reasoning_effort: inherit}
     roles:
       explorer: {model: inherit, reasoning_effort: inherit}
       worker: {model: inherit, reasoning_effort: inherit}
@@ -90,7 +92,6 @@ hosts:
     adapter: agent_read
     instructions_file: null
     agents_dir: governance
-    controller: {model: inherit, reasoning_effort: inherit}
     roles:
       explorer: {model: inherit, reasoning_effort: medium}
       worker: {model: inherit, reasoning_effort: medium}

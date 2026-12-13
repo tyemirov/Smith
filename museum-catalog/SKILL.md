@@ -98,19 +98,43 @@ Use a date, material, or edition only when the evidence supports that exhibited 
 
 ## Photo categories
 
-- `Family & People`: a known family member appears in the image.
-- **Artworks & Exhibits:** an artwork or exhibit appears without a family member.
-- **Architecture & Museum Spaces:** a building, interior, grounds, or architectural model appears without a family member.
+Classify each photo by its primary subject: what the photo is intended to show.
+Use the composition and user context to identify that subject.
 
-Family presence has priority over artwork and architecture.
-Include partial figures, reflections, and background appearances when you examine images for family members.
-Use user context, reference photos, or existing personal groups to identify family members.
-An incidental stranger does not make an artwork photo a family photo.
-If family identification is unresolved, put the photo in review.
+- `Family & People`: a person or group is the primary subject, with at least one visible human face.
+- **Artworks & Exhibits:** an artwork, exhibit, or its label is the primary subject.
+- **Architecture & Museum Spaces:** a building, interior, grounds, or architectural model is the primary subject.
 
-Keep photos of labels in the source or a separate **Placards & Review** album.
-Keep these photos outside the three subject categories.
-Unresolved photos can remain in the source.
+Require a visible human face for `Family & People`.
+Require clear facial features from a real person.
+A visible face alone does not make the photo a portrait.
+A photo without a person cannot belong to `Family & People`.
+
+Count a profile or a clear face in an intentional mirror portrait as a visible face.
+Identification of the person is not required.
+Treat faces depicted in paintings, posters, or sculptures as part of the artwork.
+Shadows, glare, body fragments, and reflections without clear faces do not satisfy the face requirement.
+
+Keep background faces in the artwork or architecture category when the exhibit or place remains the primary subject.
+Apply this rule to family members as well as other visitors.
+Use the artwork or architectural context when all human faces are hidden.
+
+| Photo subject | Album |
+| --- | --- |
+| Family portrait with visible faces | `Family & People` |
+| Intentional mirror portrait with a clear face | `Family & People` |
+| Museum building with visitor faces in the background | Architecture & Museum Spaces |
+| Artwork as the primary subject, with family faces at the edge | Artworks & Exhibits |
+| Gallery space with visitors seen from behind | Architecture & Museum Spaces |
+| Painted portrait or sculpture of a face | Artworks & Exhibits |
+| Exhibit with glare or an indistinct photographer reflection | Artworks & Exhibits |
+| Photographed artwork label | Artworks & Exhibits |
+
+Place every visit photo in one of these three subject albums.
+Keep label photos with **Artworks & Exhibits**.
+Record classification uncertainty in the private manifest.
+Use the primary subject for the album destination while uncertainty remains.
+Create a separate label or review album only when the user requests one.
 Keep **All Visit Photos** when requested or already present.
 Respect a later user instruction to remove that album.
 Preserve source photos and unrelated album membership.

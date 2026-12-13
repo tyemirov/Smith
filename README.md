@@ -192,6 +192,10 @@ The artwork title goes in Photos Title.
 Artist, year, medium, and essential uncertainty go in the caption.
 Family, artwork, and architecture photos have separate albums.
 
+The primary subject determines the album.
+`Family & People` requires visible faces with a person or group as the primary subject.
+Artwork and architecture photos can contain background faces.
+
 Keep visit records and personal photos in a private directory outside this repository.
 The skill includes local Photos automation and Apple Vision OCR for macOS.
 The assistant verifies artwork details and organizes albums.

@@ -27,6 +27,18 @@ Start an assessment when the maintenance request identifies one of these conditi
 A release announcement starts an assessment. Qualification evidence controls the recommendation.
 This policy defines on-demand maintenance. It creates no recurring monitoring task.
 
+## Qualification Scope
+
+Match the evidence to the change:
+
+- For a model assignment change, compare the current and candidate assignments through the model qualification below.
+- For a host adapter change, verify the current host schema, generated configuration, owned-output preservation, and installation behavior.
+- For an instruction or checkpoint change, exercise representative task scenarios and review authority boundaries and applicability.
+- For retirement, verify the replacement responsibilities and owned-output removal described below.
+
+An adapter or instruction change that preserves model assignments does not require comparative model benchmarks.
+Use existing task authorization for bounded tests and report unavailable execution metadata without inventing values.
+
 ## Agent-Owned Qualification
 
 1. Record the affected role, current assignment, candidate assignment, and intended benefit.
@@ -81,7 +93,8 @@ Use the user request or standing policy to determine promotion authority.
 
 ## Profile Rollout
 
-Treat `.codex` and `.codexw` as separate installations.
+Treat each selected host and profile root as a separate installation.
+For example, `.codex` and `.codexw` are separate Codex profile roots.
 Include every affected coding host and profile root in the rollout record.
 Inspect profile overrides and invocation flags before effective-model acceptance.
 Preview, install, and check each selected root explicitly.
@@ -127,3 +140,5 @@ Implement the following extensions before relying on automated rollout or retire
 - Public command tests for promotion, partial failure, rollback, conflicts, and retirement.
 
 Keep these extensions inside the public Agent Runtime package and installer.
+These extensions constrain unattended fleet operations; they are not prerequisites for a bounded local update.
+For a local update, preview the selected owned outputs, preserve recovery evidence, apply the update, and check those same outputs.

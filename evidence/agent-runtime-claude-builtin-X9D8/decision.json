@@ -1,0 +1,45 @@
+{
+  "date": "2026-12-09",
+  "change_scope": "host adapter",
+  "change": "Retire generated Claude Code roles and the Claude Code instruction section. Assign each shared role to a built-in Claude Code subagent.",
+  "authorization": "The user asked to use the Claude Code defaults for agent orchestration, then approved the change to the Claude host adapter so that Claude Code gets no custom agents or CLAUDE.md section.",
+  "policy_decision": "The user accepted the removal of the generated Claude Code instruction section after the research reported that Claude Code has no built-in review checkpoints. Claude Code receives the shared instructions and checkpoints only through repository instructions and workflow skills that read the runtime contract.",
+  "destination": "~/.claude",
+  "assignments": {
+    "current": "Generated agents/mpr-{explorer,worker,researcher,architect}.md with model inherit, effort medium or high, and a MPRLAB-ORCHESTRATION section in CLAUDE.md",
+    "candidate": {
+      "explorer": "Explore",
+      "worker": "general-purpose",
+      "researcher": "Explore",
+      "architect": "Plan"
+    },
+    "access_rule": "Read roles accept only the read-only built-in subagents Explore and Plan. The worker role uses general-purpose."
+  },
+  "sources_retrieved_on": "2026-12-09",
+  "sources": [
+    "https://code.claude.com/docs/en/sub-agents",
+    "https://code.claude.com/docs/en/settings",
+    "https://code.claude.com/docs/en/memory",
+    "https://code.claude.com/docs/en/model-config"
+  ],
+  "qualification": {
+    "method": "Host adapter qualification: contract schema, generated configuration, owned-output removal, and installer behavior through tests/test_agent_orchestration.py and the public installer.",
+    "observed": [
+      "A Claude Code install writes no role files and no instruction section, preserves an existing CLAUDE.md, and records a receipt with no files.",
+      "The loader rejects a Claude Code host with model bindings, an instructions file, a custom agent name, or a read role assigned to general-purpose.",
+      "Codex, OpenCode, Antigravity, and Muse outputs are unchanged."
+    ],
+    "comparative_model_benchmarks": "Not required. This adapter change does not change a model assignment."
+  },
+  "independent_review": "A built-in Plan subagent reviewed the design before implementation. Applied findings: explicit role assignments in the contract, updates to every affected document and the plugin copy, a plugin-copy test, recovery copies of retired outputs, and a target-limited installation.",
+  "installation": {
+    "retired_outputs": "Four generated agent files and the earlier receipt matched their recorded hashes. They were moved to ~/.Trash/claude-mprlab-governor-20261209-220328.",
+    "commands": [
+      "./install-skills --target claude --skill agent-runtime --dry-run",
+      "./install-skills --target claude --skill agent-runtime",
+      "./install-skills --target claude --skill agent-runtime --check"
+    ],
+    "result": "The receipt records no generated files, and the check reports no drift."
+  },
+  "remaining_work": "Other machines need the same migration: move the generated files and the receipt, and remove any MPRLAB-ORCHESTRATION section from CLAUDE.md."
+}

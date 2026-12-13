@@ -387,6 +387,16 @@ def detect_validation_candidates(cwd: Path) -> list[str]:
     return candidates
 
 
+def command_local_release_inputs(args: argparse.Namespace) -> int:
+    """Resolve live local refs while the prepared changelog is staged."""
+    cwd = repo_root()
+    emit({
+        "default_branch": resolve_default_branch_local(cwd),
+        "version_info": version_info(cwd, parse_release_timestamp(args.release_timestamp)),
+    })
+    return 0
+
+
 def command_preflight(args: argparse.Namespace) -> int:
     missing = require_tools(["git"] if args.local else ["git", "gh", "gix"])
     if missing:
@@ -503,6 +513,15 @@ def inventory_payloads(artifact_path: Path) -> list[dict[str, Any]]:
             }
         )
     return payloads
+
+
+def command_fingerprint_release_staging(args: argparse.Namespace) -> int:
+    artifact_path = release_artifact_dir(repo_root())
+    if not (artifact_path / "payloads").is_dir():
+        raise HelperError("prepared payload directory is missing")
+    emit({"staging_sha256": sha256_file(artifact_path / "staging.json"),
+          "payloads": inventory_payloads(artifact_path)})
+    return 0
 
 
 def verify_payloads(artifact_path: Path, payloads: Any) -> list[dict[str, Any]]:
@@ -1162,6 +1181,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     preflight.set_defaults(func=command_preflight)
 
+    inputs = subparsers.add_parser("local-release-inputs", help="Read current local branch and version inputs.")
+    inputs.add_argument("--release-timestamp", required=True)
+    inputs.set_defaults(func=command_local_release_inputs)
+
     notes = subparsers.add_parser("generate-notes", help="Generate deterministic release notes from local Git history.")
     notes.add_argument("--version", required=True)
     notes.add_argument("--release-date", required=True)
@@ -1188,6 +1211,11 @@ def build_parser() -> argparse.ArgumentParser:
     initialize_artifact.add_argument("--release-timestamp", required=True)
     initialize_artifact.add_argument("--artifact-dir")
     initialize_artifact.set_defaults(func=command_initialize_release_artifact)
+
+    fingerprint = subparsers.add_parser(
+        "fingerprint-release-staging", help="Identify the prepared staging metadata and payload contents."
+    )
+    fingerprint.set_defaults(func=command_fingerprint_release_staging)
 
     artifact = subparsers.add_parser(
         "write-release-artifact",

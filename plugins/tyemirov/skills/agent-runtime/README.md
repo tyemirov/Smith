@@ -11,6 +11,7 @@ One workflow can then select different models or review rules from another workf
 ## Method
 
 The package keeps one shared contract and renders the configuration for each supported host.
+Claude Code receives no generated configuration. The contract assigns a built-in Claude Code subagent to each role.
 Task workflows reference roles from that contract.
 The primary agent retains task authority and the final result.
 
@@ -19,8 +20,11 @@ The primary agent retains task authority and the final result.
 | Explorer | Inspect source code and report evidence |
 | Worker | Implement a bounded change and run validation |
 | Researcher | Retrieve primary documentation for a bounded question |
-| Architect | Review substantial plans, repeated errors, and completed long tasks |
+| Architect | Review material change plans, recurring unexplained failures, and applicable completed changes |
 
+The host profile and invocation select the primary agent model and reasoning effort.
+The runtime contract owns delegated role assignments.
+The primary agent owns delegation, and children return evidence and proposed follow-up work.
 The installer preserves controller model settings and instructions outside its managed section.
 It checks for conflicts with edited role files before profile changes.
 A governance receipt records the source package and generated file hashes.
