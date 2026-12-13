@@ -505,6 +505,15 @@ def inventory_payloads(artifact_path: Path) -> list[dict[str, Any]]:
     return payloads
 
 
+def command_fingerprint_release_staging(args: argparse.Namespace) -> int:
+    artifact_path = release_artifact_dir(repo_root())
+    if not (artifact_path / "payloads").is_dir():
+        raise HelperError("prepared payload directory is missing")
+    emit({"staging_sha256": sha256_file(artifact_path / "staging.json"),
+          "payloads": inventory_payloads(artifact_path)})
+    return 0
+
+
 def verify_payloads(artifact_path: Path, payloads: Any) -> list[dict[str, Any]]:
     if not isinstance(payloads, list):
         raise HelperError("prepared release payload inventory is invalid")
@@ -1188,6 +1197,11 @@ def build_parser() -> argparse.ArgumentParser:
     initialize_artifact.add_argument("--release-timestamp", required=True)
     initialize_artifact.add_argument("--artifact-dir")
     initialize_artifact.set_defaults(func=command_initialize_release_artifact)
+
+    fingerprint = subparsers.add_parser(
+        "fingerprint-release-staging", help="Identify the prepared staging metadata and payload contents."
+    )
+    fingerprint.set_defaults(func=command_fingerprint_release_staging)
 
     artifact = subparsers.add_parser(
         "write-release-artifact",

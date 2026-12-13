@@ -17,7 +17,7 @@ Combining preparation, publication, and deployment can also obscure which operat
 | Deploy | Activate an exact published artifact | A separate deployment result under repository guidance |
 
 Release requires the default branch and a clean working directory.
-It runs the repository CI gate and declared artifact targets.
+It builds the declared artifacts and stages the changelog before the final CI gate. A passing gate permits the release commit, tag, and final manifest.
 Publish verifies the manifest and payload hashes before remote writes.
 Each phase requires the corresponding user request.
 
