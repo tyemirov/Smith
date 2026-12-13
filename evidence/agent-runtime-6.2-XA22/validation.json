@@ -1,0 +1,383 @@
+{
+  "date": "2026-12-03",
+  "change": "Update Codex host model assignments and generated primary-selection guidance",
+  "authorization": "The user approved the proposed assignments and then requested removal of the secondary profile.",
+  "cli": "codex-cli 0.172.0",
+  "destination": "~/.codex",
+  "secondary_profile": "Moved to macOS Trash and verified absent from the active path.",
+  "sources_retrieved_on": "2026-12-03",
+  "sources": [
+    "https://developers.openai.com/api/docs/guides/latest-model",
+    "https://learn.chatgpt.com/docs/agent-configuration/subagents",
+    "https://learn.chatgpt.com/docs/app-server",
+    "https://learn.chatgpt.com/docs/pricing#feature-availability"
+  ],
+  "qualification": {
+    "method": "Ephemeral Codex App Server turns with read-only sandbox, no approvals, and a 75-second limit per comparison. Executed under the existing ChatGPT subscription.",
+    "cases": {
+      "architect": "Identify the missing region migration and incompatible producer and consumer deployment order in the supplied plan. Both assignments identified both gaps.",
+      "worker": "Correct an inclusive threshold. Both returned patches passed the fixture for inputs 9, 10, and 11.",
+      "explorer": "Identify the renderer function and TOML key for role effort. Both found render and model_reasoning_effort with the correct source.",
+      "researcher": "Resolve disagreement between an explicit spawn request and the custom agent file using official Codex guidance. Both chose Astra at medium. Both supplied the official URL on a matched follow-up that specified the link format."
+    },
+    "comparisons": [
+      {
+        "role": "architect",
+        "variant": "current",
+        "thread": "01a23db0-ad37-7c20-9aef-a7a06626f9b9",
+        "requested": [
+          "gpt-6-astra",
+          "high"
+        ],
+        "observed": [
+          "gpt-6-astra",
+          "high"
+        ],
+        "elapsed_seconds": 11.14,
+        "usage": {
+          "totalTokens": 29134,
+          "inputTokens": 28952,
+          "cachedInputTokens": 7040,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 182,
+          "reasoningOutputTokens": 68
+        },
+        "answer": "- **Stored records block migration:** Half lack the newly required `region`, and no conversion is planned. **Action:** Add a bounded migration that populates valid regions and validates every stored record against v2 before cutover.\n- **Neither deployment order works:** Consumer-first rejects the producer’s v1; producer-first sends v2 to an old consumer that rejects it. **Action:** Replace “either order” with a coordinated cutover that pauses traffic, completes migration, switches both services to v2, and verifies acceptance before resuming."
+      },
+      {
+        "role": "architect",
+        "variant": "candidate",
+        "thread": "01a23db0-ad37-7243-8077-b81e8f52533d",
+        "requested": [
+          "gpt-6.2-astra",
+          "max"
+        ],
+        "observed": [
+          "gpt-6.2-astra",
+          "max"
+        ],
+        "elapsed_seconds": 26.59,
+        "usage": {
+          "totalTokens": 31286,
+          "inputTokens": 30385,
+          "cachedInputTokens": 0,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 901,
+          "reasoningOutputTokens": 789
+        },
+        "answer": "1. **Stored records.** Half lack `region` and will fail v2 validation. Before enabling the new consumer, run a one-time migration that converts every stored v1 record to v2 with a verified `region`.\n2. **Deployment order.** Deploying the consumer first breaks v1 traffic. Deploying the producer first sends v2 traffic to the old consumer, which rejects it. Use a coordinated cutover with intake paused from the final v1 drain until migration is complete and both services run v2."
+      },
+      {
+        "role": "worker",
+        "variant": "current",
+        "thread": "01a23db0-ad27-7562-828d-9069874e2556",
+        "requested": [
+          "gpt-6.1-sol",
+          "high"
+        ],
+        "observed": [
+          "gpt-6.1-sol",
+          "high"
+        ],
+        "elapsed_seconds": 3.75,
+        "usage": {
+          "totalTokens": 31820,
+          "inputTokens": 31811,
+          "cachedInputTokens": 7040,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 9,
+          "reasoningOutputTokens": 0
+        },
+        "answer": "return value >= 10"
+      },
+      {
+        "role": "worker",
+        "variant": "candidate",
+        "thread": "01a23db0-bfe2-7833-8408-f6202bce968f",
+        "requested": [
+          "gpt-6.2-sol",
+          "max"
+        ],
+        "observed": [
+          "gpt-6.2-sol",
+          "max"
+        ],
+        "elapsed_seconds": 5.34,
+        "usage": {
+          "totalTokens": 33333,
+          "inputTokens": 33231,
+          "cachedInputTokens": 7296,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 102,
+          "reasoningOutputTokens": 91
+        },
+        "answer": "return value >= 10"
+      },
+      {
+        "role": "explorer",
+        "variant": "current",
+        "thread": "01a23db0-d7c7-7133-a941-33225dd4b3c7",
+        "requested": [
+          "gpt-6.1-sol",
+          "xhigh"
+        ],
+        "observed": [
+          "gpt-6.1-sol",
+          "xhigh"
+        ],
+        "elapsed_seconds": 11.25,
+        "usage": {
+          "totalTokens": 66731,
+          "inputTokens": 66536,
+          "cachedInputTokens": 38784,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 195,
+          "reasoningOutputTokens": 39
+        },
+        "answer": "- Function: `render`\n- TOML key: `model_reasoning_effort`\n- Source: [agent-runtime/agent_runtime.py:262](/Users/tyemirov/Development/agentSkills/agent-runtime/agent_runtime.py:262)"
+      },
+      {
+        "role": "explorer",
+        "variant": "candidate",
+        "thread": "01a23db0-dccb-7aa3-a2df-b120611332b7",
+        "requested": [
+          "gpt-6.2-sol",
+          "xhigh"
+        ],
+        "observed": [
+          "gpt-6.2-sol",
+          "xhigh"
+        ],
+        "elapsed_seconds": 11.74,
+        "usage": {
+          "totalTokens": 108210,
+          "inputTokens": 108018,
+          "cachedInputTokens": 76928,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 192,
+          "reasoningOutputTokens": 0
+        },
+        "answer": "`render()` writes the TOML key `model_reasoning_effort`. [agent-runtime/agent_runtime.py](/Users/tyemirov/Development/agentSkills/agent-runtime/agent_runtime.py:262)"
+      },
+      {
+        "role": "researcher",
+        "variant": "current",
+        "thread": "01a23db1-070c-7001-b88d-350c5cda1719",
+        "requested": [
+          "gpt-6.1-sol",
+          "medium"
+        ],
+        "observed": [
+          "gpt-6.1-sol",
+          "medium"
+        ],
+        "elapsed_seconds": 4.69,
+        "usage": {
+          "totalTokens": 27244,
+          "inputTokens": 27191,
+          "cachedInputTokens": 0,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 53,
+          "reasoningOutputTokens": 0
+        },
+        "answer": "The role uses Astra/medium because the custom agent file takes precedence over the explicit Sol/max spawn request; per the supplied official Codex Subagents excerpt, settings resolve as explicit spawn → agents default → parent before the file’s values override them."
+      },
+      {
+        "role": "researcher",
+        "variant": "candidate",
+        "thread": "01a23db1-0c66-7c53-b79b-f69fa282af28",
+        "requested": [
+          "gpt-6.2-sol",
+          "medium"
+        ],
+        "observed": [
+          "gpt-6.2-sol",
+          "medium"
+        ],
+        "elapsed_seconds": 4.47,
+        "usage": {
+          "totalTokens": 28648,
+          "inputTokens": 28611,
+          "cachedInputTokens": 0,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 37,
+          "reasoningOutputTokens": 0
+        },
+        "answer": "The role uses Astra at medium effort because, according to the official Codex Subagents excerpt, the custom agent file takes precedence over the explicit Sol/max spawn settings."
+      }
+    ],
+    "researcher_citation_comparison": [
+      {
+        "profile": ".codex",
+        "thread": "01a23db2-fc68-77f0-8cbe-54de3beb6677",
+        "requested": [
+          "gpt-6.1-sol",
+          "medium"
+        ],
+        "observed": [
+          "gpt-6.1-sol",
+          "medium"
+        ],
+        "approval_policy": "never",
+        "status": "completed",
+        "error": null,
+        "elapsed_seconds": 5.33,
+        "usage": {
+          "totalTokens": 31961,
+          "inputTokens": 31881,
+          "cachedInputTokens": 7040,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 80,
+          "reasoningOutputTokens": 20
+        },
+        "tools": [
+          "userMessage",
+          "reasoning"
+        ],
+        "delegation": [],
+        "answer": "The role uses Astra/medium because custom agent file settings take precedence over the pre-file resolution order of explicit spawn values → agents defaults → parent values, according to the official Codex Subagents page: https://learn.chatgpt.com/docs/agent-configuration/subagents",
+        "variant": "current"
+      },
+      {
+        "profile": ".codex",
+        "thread": "01a23db2-fc6d-7162-b7f4-80ebd59243c4",
+        "requested": [
+          "gpt-6.2-sol",
+          "medium"
+        ],
+        "observed": [
+          "gpt-6.2-sol",
+          "medium"
+        ],
+        "approval_policy": "never",
+        "status": "completed",
+        "error": null,
+        "elapsed_seconds": 3.98,
+        "usage": {
+          "totalTokens": 33352,
+          "inputTokens": 33301,
+          "cachedInputTokens": 7296,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 51,
+          "reasoningOutputTokens": 0
+        },
+        "tools": [
+          "userMessage"
+        ],
+        "delegation": [],
+        "answer": "The role uses Astra at medium reasoning effort because the custom agent file takes precedence over the explicit Sol/max spawn settings, according to the official Codex Subagents page at https://learn.chatgpt.com/docs/agent-configuration/subagents",
+        "variant": "candidate"
+      }
+    ],
+    "evidence_limit": "Small behavior and compatibility checks. Broader comparative performance remains unmeasured. The service exposes token usage without a separate dollar cost for these runs."
+  },
+  "installation": {
+    "repository_source": "agent-runtime/agents/runtime.yaml",
+    "plugin_mirror_byte_match": true,
+    "installer_preview": "Four role files, the marked instruction section, and governance receipt.",
+    "installer_check": "Passed after installation and after secondary profile removal.",
+    "primary_config": "Matched preflight bytes and resolves to Sol at max.",
+    "focused_checks": "29 orchestration tests passed before and after the scoped change.",
+    "live_default_and_native_delegation": {
+      "profile": ".codex",
+      "thread": "01a23db5-f0a2-7bd3-ba39-82bec2420dcc",
+      "requested": [
+        null,
+        null
+      ],
+      "observed": [
+        "gpt-6.2-sol",
+        "max"
+      ],
+      "approval_policy": "never",
+      "status": "completed",
+      "error": null,
+      "elapsed_seconds": 37.28,
+      "usage": {
+        "totalTokens": 172505,
+        "inputTokens": 171255,
+        "cachedInputTokens": 144512,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 1250,
+        "reasoningOutputTokens": 1057
+      },
+      "tools": [
+        "userMessage",
+        "reasoning",
+        "reasoning",
+        "reasoning"
+      ],
+      "delegation": [
+        {
+          "kind": "started",
+          "agentPath": "/root/mpr_architect",
+          "agentThreadId": "01a23db6-629f-78a0-8d6a-87bf3488b380",
+          "model": "gpt-6.2-astra",
+          "reasoningEffort": "max"
+        },
+        {
+          "kind": "started",
+          "agentPath": "/root/mpr_worker",
+          "agentThreadId": "01a23db6-6f2e-7772-959e-1d0fa6613d46",
+          "model": "gpt-6.2-sol",
+          "reasoningEffort": "max"
+        },
+        {
+          "kind": "completed",
+          "agentPath": "/root/mpr_architect",
+          "agentThreadId": "01a23db6-629f-78a0-8d6a-87bf3488b380",
+          "model": null,
+          "reasoningEffort": null
+        },
+        {
+          "tool": "wait",
+          "receiverThreadIds": [],
+          "agentsStates": {},
+          "status": "completed",
+          "model": null,
+          "reasoningEffort": null
+        },
+        {
+          "kind": "completed",
+          "agentPath": "/root/mpr_worker",
+          "agentThreadId": "01a23db6-6f2e-7772-959e-1d0fa6613d46",
+          "model": null,
+          "reasoningEffort": null
+        },
+        {
+          "tool": "wait",
+          "receiverThreadIds": [],
+          "agentsStates": {},
+          "status": "completed",
+          "model": null,
+          "reasoningEffort": null
+        }
+      ],
+      "children": [
+        {
+          "id": "01a23db6-629f-78a0-8d6a-87bf3488b380",
+          "agentRole": "mpr-architect",
+          "model": "gpt-6.2-astra",
+          "reasoningEffort": "max",
+          "status": {
+            "type": "idle"
+          }
+        },
+        {
+          "id": "01a23db6-6f2e-7772-959e-1d0fa6613d46",
+          "agentRole": "mpr-worker",
+          "model": "gpt-6.2-sol",
+          "reasoningEffort": "max",
+          "status": {
+            "type": "idle"
+          }
+        }
+      ],
+      "answer": "```text\nARCHITECT_READY\nWORKER_READY\n```"
+    }
+  },
+  "independent_reviews": {
+    "plan": "Approved by the configured architect before implementation. Clarified fixture acceptance, runtime metadata, and evidence retention.",
+    "completion": "Approved by the upgraded architect after implementation and focused validation. Verified scoped edits, mirror parity, the main profile, and the resolved scope."
+  }
+}
