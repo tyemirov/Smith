@@ -29,7 +29,7 @@ Keep source links out of Photos captions.
   "photos": [
     {"id": "ARTWORK-PHOTO-ID", "category": "artwork", "work_id": "work-001"},
     {"id": "SECOND-VIEW-ID", "category": "artwork", "work_id": "work-001"},
-    {"id": "LABEL-ID", "category": "label", "work_id": "work-001"},
+    {"id": "LABEL-ID", "category": "label", "album_category": "artwork", "work_id": "work-001"},
     {"id": "FAMILY-PHOTO-ID", "category": "family", "work_id": null},
     {"id": "BUILDING-PHOTO-ID", "category": "architecture", "work_id": null}
   ],
@@ -40,13 +40,24 @@ Keep source links out of Photos captions.
 ```
 
 Supported categories are `family`, `artwork`, `architecture`, `label`, and `review`.
+Use the [photo category rules](../SKILL.md#photo-categories) to select each album destination.
+The `family` category requires visible human faces and a person or group as the primary subject.
+Faces alone do not override an artwork or architecture subject.
+
+The `label` and `review` values are internal manifest states, not additional album destinations.
+For these states, record `album_category` as `family`, `artwork`, or `architecture` from the primary subject.
+Use `album_category: "artwork"` for label photos.
+Keep uncertainty in private notes without creating another album.
+The helper suppresses artwork metadata for the `label` and `review` states.
+It does not interpret `album_category` or classify image content.
+
 A photo links to one `work_id` or null.
 Keep relationships for several works in `labels` or another private relationship record.
 For a photo of several works, leave the Photos Title empty.
 For an unidentified artwork, use `work_id: null`.
 Add a short description in `notes` when useful.
 Keep an artwork photo in the artwork category when a cropped label appears beside the primary subject.
-Put photos of labels alone in the label category.
+Use the `label` state for photos of labels alone.
 
 Identification values are `label`, `visual`, and `unverified`.
 For an unverified title, use an empty or missing title field.
