@@ -39,11 +39,9 @@ DEPLOYMENT_AGENTS = {"openai": "codex", "claude": "claude", "opencode": "opencod
 DEPLOYMENT_WILDCARDS = frozenset({"all", "*"})
 RUNTIME_FILE = Path("agents/runtime.yaml")
 GOVERNANCE_ID = "mprlab-governor"
-CONFIG_KEYS = frozenset({"model", "model_reasoning_effort"})
 CODEX_AGENT_REQUIRED = frozenset({"name", "description", "developer_instructions"})
-CODEX_AGENT_OPTIONAL = CONFIG_KEYS | {"sandbox_mode"}
+CODEX_AGENT_OPTIONAL = frozenset({"model", "model_reasoning_effort"})
 CODEX_AGENT_EFFORTS = frozenset({"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"})
-CODEX_AGENT_SANDBOXES = frozenset({"read-only", "workspace-write", "danger-full-access"})
 
 CLI_TOOLS: tuple[tuple[str, Path], ...] = (
     ("check-ste", Path("mprlab-governor/scripts/check-ste")),
@@ -258,8 +256,6 @@ def read_reviewers(directory: Path) -> tuple[Path, ...]:
                 raise ValueError(f"custom agent name must match its filename: {path}")
             if "model_reasoning_effort" in data and data["model_reasoning_effort"] not in CODEX_AGENT_EFFORTS:
                 raise ValueError(f"unsupported custom agent reasoning effort: {path}")
-            if "sandbox_mode" in data and data["sandbox_mode"] not in CODEX_AGENT_SANDBOXES:
-                raise ValueError(f"unsupported custom agent sandbox mode: {path}")
         return paths
     except (OSError, ValueError) as error:
         raise SystemExit(f"Invalid custom agents in {agents}: {error}") from error
@@ -502,8 +498,7 @@ def reconcile_operation(root: Path, operation: object, owned: dict[str, str]) ->
         raise ValueError("renderer operations must be mappings")
     kind = operation.get("kind")
     fields = {"file": {"kind", "path", "content"},
-              "section": {"kind", "path", "marker", "content"},
-              "toml": {"kind", "path", "values"}}
+              "section": {"kind", "path", "marker", "content"}}
     if kind not in fields or set(operation) != fields[kind]:
         raise ValueError("unsupported renderer operation or fields")
     relative = operation["path"]
@@ -519,7 +514,7 @@ def reconcile_operation(root: Path, operation: object, owned: dict[str, str]) ->
         after = operation["content"].encode()
         if before is not None and before != after and hashlib.sha256(before).hexdigest() != owned.get(relative):
             raise ValueError(f"Conflict: unowned or locally edited agent file {path}")
-    elif kind == "section":
+    else:
         marker = operation["marker"]
         if marker != "MPRLAB-ORCHESTRATION" or not isinstance(operation["content"], str):
             raise ValueError("unsupported managed instruction section")
@@ -534,15 +529,6 @@ def reconcile_operation(root: Path, operation: object, owned: dict[str, str]) ->
         else:
             raise ValueError(f"invalid managed instruction markers in {path}")
         after = text.encode()
-    else:
-        values = operation["values"]
-        if relative != "config.toml" or not isinstance(values, dict) or not values or not values.keys() <= CONFIG_KEYS:
-            raise ValueError("runtime config scope is limited to main model and reasoning effort")
-        if any(not isinstance(value, str) or not value for value in values.values()):
-            raise ValueError("runtime config values must be nonempty strings")
-        # Skill installation preserves controller preferences, including absent keys.
-        tomllib.loads(before.decode() if before else "")
-        after = before
     return FileUpdate(path, before, after)
 
 
