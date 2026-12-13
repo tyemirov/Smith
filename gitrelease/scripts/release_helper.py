@@ -387,6 +387,16 @@ def detect_validation_candidates(cwd: Path) -> list[str]:
     return candidates
 
 
+def command_local_release_inputs(args: argparse.Namespace) -> int:
+    """Resolve live local refs while the prepared changelog is staged."""
+    cwd = repo_root()
+    emit({
+        "default_branch": resolve_default_branch_local(cwd),
+        "version_info": version_info(cwd, parse_release_timestamp(args.release_timestamp)),
+    })
+    return 0
+
+
 def command_preflight(args: argparse.Namespace) -> int:
     missing = require_tools(["git"] if args.local else ["git", "gh", "gix"])
     if missing:
@@ -1170,6 +1180,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="Use only local Git state. Do not query GitHub or a remote repository.",
     )
     preflight.set_defaults(func=command_preflight)
+
+    inputs = subparsers.add_parser("local-release-inputs", help="Read current local branch and version inputs.")
+    inputs.add_argument("--release-timestamp", required=True)
+    inputs.set_defaults(func=command_local_release_inputs)
 
     notes = subparsers.add_parser("generate-notes", help="Generate deterministic release notes from local Git history.")
     notes.add_argument("--version", required=True)
