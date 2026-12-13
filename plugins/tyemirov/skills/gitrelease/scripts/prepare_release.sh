@@ -182,8 +182,15 @@ preflight_json="$(mktemp)"
 notes_file="$(mktemp)"
 prepared_changelog=""
 release_lock=""
+release_committed=false
 cleanup() {
   local result=$?
+  if [[ "${release_committed}" == true && "${result}" != 0 ]]; then
+    echo "error: release commit exists. Inspect ${artifact_dir} and ${release_lock} before resuming." >&2
+    mv "${notes_file}" "${release_lock}/notes.md"
+    rm -f "${preflight_json}"
+    return
+  fi
   if [[ -n "${prepared_changelog}" ]]; then
     if [[ "$(git rev-parse HEAD)" == "${source_commit}" &&
           "$(git branch --show-current)" == "${default_branch}" &&
@@ -311,14 +318,23 @@ check_prepared_checkout() {
 check_prepared_checkout
 echo "==> [release] Running final CI on the prepared release"
 RELEASE_ARTIFACT_DIR="${artifact_dir}" timeout -k "${ci_timeout}s" -s SIGKILL "${ci_timeout}s" make ci
-check_prepared_checkout
 current_artifacts="$("${helper}" fingerprint-release-staging)"
 if [[ "${current_artifacts}" != "${prepared_artifacts}" ]]; then
   echo "error: prepared release artifacts changed during the final CI gate" >&2
   exit 1
 fi
 
+"${helper}" local-release-inputs --release-timestamp "${release_timestamp}" >"${preflight_json}"
+current_default="$(json_value "${preflight_json}" default_branch)"
+current_selection="$(select_release "${preflight_json}")"
+if [[ "${current_default}" != "${default_branch}" || "${current_selection}" != "${selection}" ]]; then
+  echo "error: default branch or release selection changed since preflight" >&2
+  exit 1
+fi
+
+check_prepared_checkout
 git commit -m "Release ${next_version}"
+release_committed=true
 prepared_changelog=""
 release_commit="$(git rev-parse HEAD)"
 git tag -a "${next_version}" -m "Release ${next_version}" "${release_commit}"

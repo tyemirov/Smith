@@ -78,6 +78,10 @@ class ReleasePipelineTest(unittest.TestCase):
             "if mutation == 'untracked': pathlib.Path('new.txt').write_text('new during gate\\n')\n"
             "if mutation == 'payload': (artifact / 'payloads' / 'fixture.txt').write_text('changed during gate\\n')\n"
             "if mutation == 'changelog': pathlib.Path('CHANGELOG.md').write_text('operator edit\\n')\n"
+            "if mutation == 'tag': git('tag', 'v2.0.0')\n"
+            "if mutation == 'default':\n"
+            "    git('update-ref', 'refs/remotes/origin/main', 'HEAD')\n"
+            "    git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main')\n"
             "sys.exit(int(os.environ.get('TEST_GATE_STATUS', '0')))\n",
             encoding="utf-8",
         )
@@ -190,6 +194,46 @@ class ReleasePipelineTest(unittest.TestCase):
         actual = {str(path.relative_to(artifact_dir)): path.read_bytes()
                   for path in artifact_dir.rglob("*") if path.is_file()}
         self.assertEqual(actual, previous)
+
+    def test_manifest_failure_preserves_both_releases_after_tagging(self) -> None:
+        first = self.prepare_fixture_artifact()
+        self.assertEqual(first.returncode, 0, first.stderr)
+        artifacts = self.repo / ".git/mprlab-release"
+        previous = (artifacts / "manifest.json").read_bytes()
+        self.command("git", "commit", "--allow-empty", "-m", "Next change", cwd=self.repo)
+        with self.shell_environment.open("a", encoding="utf-8") as shell:
+            shell.write(
+                'git() { command git "$@" || return $?; '
+                'if [[ "$1" == tag ]]; then mkdir .git/mprlab-release/manifest.json; fi; }\n'
+            )
+        result = self.command(str(PREPARE), "--version", "v1.0.1", cwd=self.repo, check=False,
+                              env={**os.environ, "RELEASE_ARTIFACT_TARGETS": "fixture-artifact"})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.command("git", "rev-parse", "v1.0.1^{}", cwd=self.repo).stdout,
+                         self.command("git", "rev-parse", "HEAD", cwd=self.repo).stdout)
+        self.assertEqual(json.loads((artifacts / "staging.json").read_text())["version"], "v1.0.1")
+        self.assertEqual((artifacts / "payloads/fixture.txt").read_text(), "prepared\n")
+        recovery = self.repo / ".git/mprlab-release.prepare"
+        self.assertIn("v1.0.1", (recovery / "notes.md").read_text())
+        self.assertEqual((recovery / "previous/manifest.json").read_bytes(), previous)
+        self.assertEqual((recovery / "previous/payloads/fixture.txt").read_text(), "prepared\n")
+        self.assertIn(str(recovery), result.stderr)
+
+    def test_changed_release_inputs_abort_before_commit(self) -> None:
+        self.command("git", "tag", "v1.0.0", cwd=self.repo)
+        self.command("git", "commit", "--allow-empty", "-m", "Next change", cwd=self.repo)
+        source = self.command("git", "rev-parse", "HEAD", cwd=self.repo).stdout
+        for mutation, options in (("tag", ()), ("tag", ("--version", "v1.0.1")), ("default", ())):
+            with self.subTest(mutation=mutation, options=options):
+                result = self.command(str(PREPARE), *options, cwd=self.repo, check=False,
+                                      env={**os.environ, "TEST_GATE_MUTATION": mutation})
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn("changed", result.stderr)
+                self.assertEqual(self.command("git", "rev-parse", "HEAD", cwd=self.repo).stdout, source)
+                self.assertEqual(self.command("git", "tag", "--list", "v1.0.1", cwd=self.repo).stdout, "")
+                self.assertEqual(self.command("git", "status", "--porcelain", cwd=self.repo).stdout, "")
+                if mutation == "tag":
+                    self.command("git", "tag", "-d", "v2.0.0", cwd=self.repo)
 
     def test_gate_mutations_are_rejected_before_release_refs(self) -> None:
         for mutation in ("tracked", "staged", "untracked", "payload", "changelog"):
