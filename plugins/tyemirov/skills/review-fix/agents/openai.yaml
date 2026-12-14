@@ -1,0 +1,4 @@
+interface:
+  display_name: "Review Fix"
+  short_description: "Run the native Codex reviewer, validate findings, fix, and re-review"
+  default_prompt: "Use $review-fix to review the current changes with the native Codex reviewer, validate and fix confirmed findings, and re-review until clean or stopped."

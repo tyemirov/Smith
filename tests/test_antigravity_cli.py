@@ -3,13 +3,33 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+import yaml
 
 from test_installer_affinity import INSTALLER, environment, invoke
 
 
+def antigravity_skill_names(source: Path) -> set[str]:
+    names = set()
+    for directory in source.iterdir():
+        skill_md = directory / "SKILL.md"
+        if not directory.is_dir() or not skill_md.is_file():
+            continue
+        text = skill_md.read_text(encoding="utf-8")
+        header = yaml.safe_load(text[4:].partition("\n---\n")[0])
+        deployment = header.get("deployment")
+        mode, agent_names = next(iter(deployment.items()))
+        wildcard = len(agent_names) == 1 and agent_names[0] in ("all", "*")
+        if (mode == "exclude" and "antigravity" not in agent_names) or (
+            mode == "include" and not wildcard and "antigravity" not in agent_names
+        ):
+            continue
+        names.add(directory.name)
+    return names
+
+
 def test_agy_detects_all_public_skills_and_preserves_desktop_skills(tmp_path: Path) -> None:
     source = INSTALLER.parent
-    expected = {path.name for path in source.iterdir() if path.is_dir() and (path / "SKILL.md").is_file()}
+    expected = antigravity_skill_names(source)
     profile = tmp_path / "antigravity"
     desktop = profile / "config/skills"
     desktop.mkdir(parents=True)

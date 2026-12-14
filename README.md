@@ -1,7 +1,6 @@
 # Smith
 
-Smith provides eight agent skills for Codex, Claude Code, and Antigravity CLI.
-Use them for code review, Git workflows, document regression checks, Gmail cleanup, file organization, and museum photo catalogs.
+Smith provides nine agent skills for Codex, Claude Code, and Antigravity CLI. Use them for code review, Git workflows, document regression checks, Gmail cleanup, file organization, and museum photo catalogs.
 
 ## Skills
 
@@ -11,6 +10,7 @@ Use them for code review, Git workflows, document regression checks, Gmail clean
 | [Git Commit](gitcommit/README.md) | Validate repository changes, generate a commit message, and commit or push when the work is ready. | `tyemirov:Git Commit` | `/git-commit` |
 | [Git Release](gitrelease/README.md) | Prepare and publish verified artifacts when a repository is ready for release. | `tyemirov:Git Release` | `/git-release` |
 | [Museum Catalog (macOS only)](museum-catalog/SKILL.md) | Identify museum artworks, add concise metadata in Apple Photos, and separate family, artwork, and architecture photos. | `tyemirov:museum-catalog` | `/museum-catalog` |
+| [Review Fix](review-fix/README.md) | Run the native Codex reviewer, validate findings, fix confirmed defects with regression tests, and re-review until clean or stopped. | `tyemirov:Review Fix` | Codex only |
 | [Simp](simp/README.md) | Audit or simplify complex code while preserving current supported functionality. | `tyemirov:simp` | `/simp` |
 | [Tidy Folder](tidy-folder/README.md) | Organize cluttered folders by subject or project so files are easier to find. | `tyemirov:Tidy Folder` | `/tidy-folder` |
 | [Whip](whip/README.md) | Revise or restructure documents while preserving approved facts, decisions, and citations. | `tyemirov:whip` | `/whip` |
@@ -30,6 +30,7 @@ These requirements come from the source. Platform execution evidence remains spe
 | [Git Commit](gitcommit/SKILL.md#compatibility-and-prerequisites) | Instructions and role contract | Git, configured `gix` provider, repository checks. Examples use Bash. Push needs remote authentication. |
 | [Git Release](gitrelease/SKILL.md#compatibility-and-prerequisites) | Bash and Python helpers | Bash 4.2+, Git, Make, `timeout`, `uv`, Python 3.10+. Container, Pages, and Go targets add tools. |
 | [Museum Catalog](museum-catalog/SKILL.md#compatibility-and-prerequisites) | Python, JXA, and Swift helpers | macOS only. Photos automation, Python 3.10+, `uv`, `osascript`, `sips`. OCR adds Swift and Apple frameworks. |
+| [Review Fix](review-fix/SKILL.md#compatibility-and-prerequisites) | Python helper | Codex CLI with `codex exec review`. `--pr` adds `gh`, an open pull request, and a clean tree. |
 | [Simp](simp/SKILL.md#compatibility-and-prerequisites) | Instructions | Repository-specific tools. Apply mode needs an independent verifier. |
 | [Tidy Folder](tidy-folder/SKILL.md#compatibility-and-prerequisites) | Python helpers | Python 3.10+, `uv`, declared scanner packages, and shebang execution. OCR, media, and vision add dependencies. `mdls` is macOS-specific. |
 | [Whip](whip/SKILL.md#compatibility-and-prerequisites) | Python text checkers | Python 3.10+, `uv`. Substantial revisions need independent review. Native documents need editor or API access. |
