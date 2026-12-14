@@ -166,6 +166,7 @@ email-cleanup
 gitcommit
 gitrelease
 museum-catalog
+review-fix
 simp
 tidy-folder
 whip
@@ -245,7 +246,7 @@ manifest_path, plugin_name, plugin_display_name, category = sys.argv[1:]
 payload = {
     "name": plugin_name,
     "version": "0.1.0",
-    "description": "Smith: eight agent skills for code review, Git workflows, document regression checks, Gmail cleanup, file organization, and museum photo catalogs.",
+    "description": "Smith: nine agent skills for code review, Git workflows, document regression checks, Gmail cleanup, file organization, and museum photo catalogs.",
     "author": {
         "name": "Tyemirov",
     },
@@ -255,7 +256,7 @@ payload = {
         "shortDescription": "Skills for code, documents, email, files, and museum photos",
         "longDescription": (
             "Smith includes Email Cleanup, "
-            "Git Commit, Git Release, Museum Catalog for macOS, Simp, Tidy Folder, Whip, and Agent Runtime skills."
+            "Git Commit, Git Release, Museum Catalog for macOS, Review Fix, Simp, Tidy Folder, Whip, and Agent Runtime skills."
         ),
         "developerName": "Tyemirov",
         "category": category,
@@ -266,6 +267,7 @@ payload = {
         "defaultPrompt": [
             "Use Tyemirov skills to commit current repo changes.",
             "Use Tyemirov skills to clean up Gmail safely.",
+            "Use Review Fix to review and fix the current changes with the native Codex reviewer.",
             "Use Simp to audit a repository for forward-only simplifications.",
             "Use Tyemirov skills to organize a folder.",
             "Use Museum Catalog to catalog a museum visit in Apple Photos.",
