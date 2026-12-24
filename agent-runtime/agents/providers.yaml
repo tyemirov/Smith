@@ -1,0 +1,27 @@
+kind: providers
+governance: mprlab-governor
+# Placeholders: {message}, {schema}, {schema_text}, {model}, {effort}. The launcher adds no shell.
+# The read arguments are behavior of the host command. They are not a separate sandbox.
+providers:
+  openai:
+    executable: codex
+    version: ["--version"]
+    command: ["exec", "--ephemeral", "--color", "never", "--output-last-message", "{message}"]
+    prompt: {transport: stdin, arguments: ["-"]}
+    read: ["--sandbox", "read-only"]
+    write: ["--approve-for-me"]
+    model: ["--model", "{model}"]
+    reasoning_effort: ["-c", "model_reasoning_effort={effort}"]
+    structured: ["--output-schema", "{schema}"]
+    result: {source: file}
+  claude:
+    executable: claude
+    version: ["--version"]
+    command: ["-p", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config"]
+    prompt: {transport: stdin, arguments: []}
+    read: ["--tools", "Read,Glob,Grep"]
+    write: ["--permission-mode", "auto"]
+    model: ["--model", "{model}"]
+    reasoning_effort: ["--effort", "{effort}"]
+    structured: ["--json-schema", "{schema_text}"]
+    result: {source: json, message: result, structured: structured_output, error: is_error, models: modelUsage}

@@ -8,6 +8,8 @@ All notable changes to this project will be documented in this file.
 - Add the portable Simp repository simplification skill for Codex, Claude Code,
   Gemini CLI, and Antigravity with a forward-only current-functionality
   contract.
+- Add Agent Runtime provider adapters for Codex and Claude Code, and a launcher
+  that runs a workflow step on another provider.
 
 ## [v1.0.1] - 2026-03-31
 
