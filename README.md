@@ -116,6 +116,11 @@ It reads each skill's YAML affinity declaration before installation.
 It installs only skills that permit the detected agent.
 Use `--dry-run` to inspect the operations without changes.
 
+A skill can declare a binary in `agents/install.toml`.
+The installer builds it once when a selected target supports the skill, and writes it to `--bin-dir`.
+An absent build tool stops installation before any change.
+With `build.revision`, `--check` runs the installed binary with those arguments and compares the source commit in the output with the checkout.
+
 Every skill must declare `deployment` in its `SKILL.md` YAML header.
 The installer reads this custom field to select agents.
 

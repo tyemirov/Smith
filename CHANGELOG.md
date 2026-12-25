@@ -10,6 +10,8 @@ All notable changes to this project will be documented in this file.
   contract.
 - Add Agent Runtime provider adapters for Codex and Claude Code, and a launcher
   that runs a workflow step on another provider.
+- Build a declared binary for each selected target that the skill supports, and
+  report an outdated binary in `--check`.
 
 ## [v1.0.1] - 2026-03-31
 
