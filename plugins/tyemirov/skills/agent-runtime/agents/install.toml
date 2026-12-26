@@ -1,4 +1,4 @@
 [runtime]
 contract = "agents/runtime.yaml"
 renderer = "agent_runtime.py"
-references = ["references/orchestration.md", "references/lifecycle.md"]
+references = ["references/orchestration.md", "references/lifecycle.md", "references/providers.md", "agents/providers.yaml", "provider_run.py"]

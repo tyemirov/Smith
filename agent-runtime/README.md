@@ -56,4 +56,5 @@ The second command verifies the installation without writes.
 Existing controller model settings remain unchanged.
 
 Read [Agent orchestration](references/orchestration.md) for host behavior and installation details.
+Read [Provider adapters](references/providers.md) to run a role on another provider.
 Read [Lifecycle policy](references/lifecycle.md) before model changes, host changes, or retirement.

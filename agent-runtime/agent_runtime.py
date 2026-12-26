@@ -16,6 +16,10 @@ ROLES = frozenset({"explorer", "worker", "researcher", "architect"})
 EFFORTS = frozenset({"inherit", "none", "low", "medium", "high", "xhigh", "max", "ultra"})
 CHECKPOINTS = frozenset({"before_implementation", "repeated_error", "before_done"})
 EXECUTIONS = frozenset({"primary_agent", "primary_agent_with_scripts", "conditional_subagent"})
+# Hosts with a provider adapter in agents/providers.yaml. A workflow step can name one of them, or require
+# a provider that differs from the provider of the primary agent.
+PROVIDERS = frozenset({"openai", "claude"})
+DIFFERENT_PROVIDER = "different"
 # Hosts that use their own subagents. Each role names a built-in subagent that matches its access.
 BUILTIN_AGENTS = {"claude": {"read": frozenset({"Explore", "Plan"}), "write": frozenset({"general-purpose"})}}
 
@@ -75,10 +79,18 @@ class Governance:
 
 
 @dataclass(frozen=True)
+class WorkflowStep:
+    id: str
+    role: str
+    provider: str | None
+
+
+@dataclass(frozen=True)
 class Workflow:
     governance: str
     source: Path
     roles: frozenset[str]
+    steps: dict[str, WorkflowStep]
 
 
 def mapping(value: object, required: set[str] | frozenset[str], optional: set[str] | frozenset[str] = frozenset()) -> dict:
@@ -196,13 +208,12 @@ def load_workflow(path: Path, data: dict) -> Workflow:
     steps = data["steps"]
     if not isinstance(steps, list) or not steps:
         raise ValueError("workflow requires steps")
-    ids: set[str] = set()
-    roles: set[str] = set()
+    loaded: dict[str, WorkflowStep] = {}
     for value in steps:
         step = mapping(value, {"id", "role", "execution", "workspace", "scope"},
-                       {"controller_handoff", "required_review", "review_condition"})
+                       {"controller_handoff", "required_review", "review_condition", "provider"})
         identifier, role = string(step["id"]), string(step["role"])
-        if identifier in ids or role not in ROLES:
+        if identifier in loaded or role not in ROLES:
             raise ValueError("workflow steps require distinct IDs and defined roles")
         if step["execution"] not in EXECUTIONS or step["workspace"] != "primary":
             raise ValueError("workflow steps require a supported execution method and the primary checkout")
@@ -215,9 +226,11 @@ def load_workflow(path: Path, data: dict) -> Workflow:
             string(step["review_condition"])
             if not step.get("required_review"):
                 raise ValueError("review_condition requires required_review: true")
-        ids.add(identifier)
-        roles.add(role)
-    return Workflow(string(data["governance"]), path.resolve(), frozenset(roles))
+        provider = step.get("provider")
+        if "provider" in step and provider not in PROVIDERS | {DIFFERENT_PROVIDER}:
+            raise ValueError(f"provider must be {DIFFERENT_PROVIDER} or one of {sorted(PROVIDERS)}")
+        loaded[identifier] = WorkflowStep(identifier, role, provider)
+    return Workflow(string(data["governance"]), path.resolve(), frozenset(step.role for step in loaded.values()), loaded)
 
 
 def markdown(header: dict, body: str) -> str:

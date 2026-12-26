@@ -65,6 +65,7 @@ class InstallResult:
 class BackendSpec:
     binary: str
     command: tuple[str, ...]
+    revision: tuple[str, ...]
     server_name: str | None
     server_config: dict[str, object]
 
@@ -311,17 +312,23 @@ def read_backend(path: Path, targets: frozenset[str]) -> BackendSpec | None:
         config.pop("runtime", None)
         if not config:
             return None
-        if set(config) not in ({"build"}, {"build", "openai"}) or "codex" not in targets:
-            raise ValueError("expected build and optional openai tables for an OpenAI-compatible skill")
+        if set(config) not in ({"build"}, {"build", "openai"}):
+            raise ValueError("expected build and optional openai tables")
+        if "openai" in config and "codex" not in targets:
+            raise ValueError("the openai table requires an OpenAI-compatible skill")
         build = config["build"]
-        if not isinstance(build, dict) or set(build) != {"binary", "command"}:
-            raise ValueError("build requires binary and command")
+        if not isinstance(build, dict) or set(build) not in ({"binary", "command"}, {"binary", "command", "revision"}):
+            raise ValueError("build requires binary and command with optional revision")
         binary, command = build["binary"], build["command"]
         if not isinstance(binary, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", binary):
             raise ValueError("build.binary must be a filename")
         if (not isinstance(command, list) or not command
                 or any(not isinstance(value, str) or not value for value in command)):
             raise ValueError("build.command requires a nonempty string list")
+        revision = build.get("revision", [])
+        if "revision" in build and (not isinstance(revision, list) or not revision
+                                    or any(not isinstance(value, str) or not value for value in revision)):
+            raise ValueError("build.revision requires a nonempty string list")
         values = {"binary": binary, "codex_home": "profile"}
         for value in command:
             value.format_map(values)
@@ -352,7 +359,7 @@ def read_backend(path: Path, targets: frozenset[str]) -> BackendSpec | None:
             ):
                 raise ValueError("each declared MCP tool requires approval_mode = prompt")
             server_config = {key: value for key, value in mcp.items() if key != "name"}
-        return BackendSpec(binary, tuple(command), server_name, server_config)
+        return BackendSpec(binary, tuple(command), tuple(revision), server_name, server_config)
     except (OSError, ValueError, KeyError) as error:
         raise SystemExit(f"Invalid {path}: {error}") from error
 
@@ -789,44 +796,87 @@ def directory_sources(skills: list[SkillSource], target: str) -> list[tuple[str,
     return [(skill.directory.name, skill.directory, True) for skill in skills if target in skill.targets]
 
 
-def install_backend(skill: SkillSource, backend: BackendSpec, codex_home: Path, bin_dir: Path, dry_run: bool) -> None:
-    profile, binary_root = codex_home.resolve(), bin_dir.resolve()
+def preflight_builds(skills: list[SkillSource]) -> None:
+    for skill in skills:
+        executable = skill.backend.command[0]
+        if shutil.which(executable, path=os.environ.get("PATH")) is None and not (skill.directory / executable).is_file():
+            raise SystemExit(f"Build tool not installed on PATH: {executable} ({skill.directory.name})")
+
+
+def source_commit(skill: SkillSource) -> str:
+    result = subprocess.run(["git", "-C", str(skill.directory), "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
+    if result.returncode:
+        raise SystemExit(f"Cannot read the source commit of {skill.directory}: {result.stderr.strip()}")
+    return result.stdout.strip()
+
+
+def check_builds(skills: list[SkillSource], bin_dir: Path) -> bool:
+    """Compare the source commit that each installed binary reports with its checkout."""
+    drift = False
+    for skill in skills:
+        if not skill.backend.revision:
+            continue
+        binary = bin_dir / skill.backend.binary
+        try:
+            result = subprocess.run([str(binary.absolute()), *skill.backend.revision], capture_output=True, text=True, check=False)
+            current = result.returncode == 0 and source_commit(skill) in result.stdout.split()
+        except OSError:
+            current = False
+        if not current:
+            log(f"Backend drift: {binary}")
+            drift = True
+    return drift
+
+
+def build_backend(skill: SkillSource, codex_home: Path, bin_dir: Path, dry_run: bool) -> None:
+    backend, binary_root = skill.backend, bin_dir.resolve()
     binary = binary_root / backend.binary
-    values = {"binary": str(binary), "codex_home": str(profile)}
-    command = [value.format_map(values) for value in backend.command]
+    values = {"binary": str(binary), "codex_home": str(codex_home.resolve())}
     if dry_run:
+        command = [value.format_map(values) for value in backend.command]
         log(f"[dry-run] Build ({skill.directory.name}) in {skill.directory}: {shlex.join(command)}")
-        if backend.server_name:
-            log(f"[dry-run] Register MCP server {backend.server_name} in {profile / 'config.toml'}")
+        return
+    binary_root.mkdir(parents=True, exist_ok=True)
+    # The staged replacement is atomic, so concurrent installers need no lock.
+    with tempfile.TemporaryDirectory(prefix=".skill-build-", dir=binary_root) as staging:
+        built = Path(staging) / backend.binary
+        command = [value.format_map({**values, "binary": str(built)}) for value in backend.command]
+        try:
+            subprocess.run(command, cwd=skill.directory, check=True)
+            if not built.is_file():
+                raise ValueError("build did not produce the declared binary")
+            os.replace(built, binary)
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            raise SystemExit(f"Build failed for {skill.directory.name}: {error}") from error
+    log(f"Built backend: {binary}")
+
+
+def read_mcp_servers(config_path: Path) -> tuple[str, dict[str, object]]:
+    text = config_path.read_text() if config_path.exists() else ""
+    try:
+        servers = tomllib.loads(text).get("mcp_servers", {})
+        if not isinstance(servers, dict):
+            raise ValueError("mcp_servers must be a table")
+    except ValueError as error:
+        raise SystemExit(f"Invalid Codex configuration {config_path}: {error}") from error
+    return text, servers
+
+
+def register_backend(backend: BackendSpec, codex_home: Path, bin_dir: Path, dry_run: bool) -> None:
+    profile = codex_home.resolve()
+    config_path = profile / "config.toml"
+    if dry_run:
+        log(f"[dry-run] Register MCP server {backend.server_name} in {config_path}")
         return
     profile.mkdir(parents=True, exist_ok=True)
-    binary_root.mkdir(parents=True, exist_ok=True)
     # Serialize installers for this profile while retaining existing user configuration.
     with (profile / ".skill-backend-install.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        config_path = profile / "config.toml"
-        text = config_path.read_text() if config_path.exists() else ""
-        try:
-            config = tomllib.loads(text)
-            servers = config.get("mcp_servers", {})
-            if not isinstance(servers, dict):
-                raise ValueError("mcp_servers must be a table")
-        except ValueError as error:
-            raise SystemExit(f"Invalid Codex configuration {config_path}: {error}") from error
-        with tempfile.TemporaryDirectory(prefix=".skill-build-", dir=binary_root) as staging:
-            built = Path(staging) / backend.binary
-            build_values = {**values, "binary": str(built)}
-            command = [value.format_map(build_values) for value in backend.command]
-            try:
-                subprocess.run(command, cwd=skill.directory, check=True)
-                if not built.is_file():
-                    raise ValueError("build did not produce the declared binary")
-                os.replace(built, binary)
-            except (OSError, ValueError, subprocess.CalledProcessError) as error:
-                raise SystemExit(f"Build failed for {skill.directory.name}: {error}") from error
-        log(f"Built backend: {binary}")
-        if not backend.server_name or backend.server_name in servers:
+        text, servers = read_mcp_servers(config_path)
+        if backend.server_name in servers:
             return
+        binary = bin_dir.resolve() / backend.binary
+        values = {"binary": str(binary), "codex_home": str(profile)}
         server = {**backend.server_config, "command": str(binary)}
         server["args"] = [value.format_map(values) for value in server["args"]]
         if "env" in server:
@@ -1000,11 +1050,14 @@ def main() -> int:
         "opencode": args.opencode_config_dir, "antigravity": args.antigravity_home,
         "muse": args.muse_home,
     }.items() if name in targets}
+    builds = [skill for skill in skills if skill.backend and skill.targets & host_roots.keys()]
+    servers = [skill.backend for skill in builds if skill.backend.server_name] if "codex" in host_roots else []
     updates = runtime_updates(skills, host_roots)
     reviewers = reviewer_links(skills, host_roots, updates)
     drift = report_updates(updates, args.dry_run)
     if args.check:
         link_drift = check_links(skills, host_roots)
+        link_drift = check_builds(builds, args.bin_dir) or link_drift
         for name, source, _ in reviewers:
             path = host_roots["codex"] / "agents" / name
             if not identical_reviewer(path, source):
@@ -1017,6 +1070,9 @@ def main() -> int:
                     log(f"Binary drift: {link}")
                     link_drift = True
         return int(link_drift or drift)
+    preflight_builds(builds)
+    if servers:
+        read_mcp_servers(host_roots["codex"] / "config.toml")
     preflight_links(skills, host_roots, args.force)
     if "codex" in host_roots:
         preflight_reviewers(reviewers, host_roots["codex"], args.force)
@@ -1024,6 +1080,10 @@ def main() -> int:
         preflight_muse(skills, args.muse_home, args.force)
     if not args.dry_run:
         apply_updates(updates, host_roots)
+    for skill in builds:
+        build_backend(skill, args.codex_home, args.bin_dir, args.dry_run)
+    for backend in servers:
+        register_backend(backend, args.codex_home, args.bin_dir, args.dry_run)
 
     if "codex" in targets:
         log(f"Codex home: {args.codex_home}")
@@ -1034,9 +1094,6 @@ def main() -> int:
         if pending_reviewers:
             install_links("Codex agents", host_roots["codex"] / "agents", pending_reviewers,
                           dry_run=args.dry_run, force=args.force)
-        for skill in skills:
-            if "codex" in skill.targets and skill.backend:
-                install_backend(skill, skill.backend, args.codex_home, args.bin_dir, args.dry_run)
 
     if "opencode" in targets:
         log(f"OpenCode config dir: {args.opencode_config_dir}")
